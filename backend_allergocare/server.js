@@ -1,21 +1,42 @@
-require("dotenv").config();
-const express = require("express");
-const cors = require("cors");
-const connectDB = require("./config/db");
+// server.js
+require('dotenv').config();
 
+const express = require('express');
+const cors = require('cors');
+const connectDB = require('./config/db');
+
+// Connexion à MongoDB
 connectDB();
+
 const app = express();
 
-app.use(cors()); // Autorise le frontend (port 52858) à parler au backend (port 5000)
+// Configuration CORS
+app.use(cors({
+  origin: '*',
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+
+// Middleware pour parser le JSON
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-app.use("/api/auth", require("./routes/authRoutes"));
-app.use("/api/doctors", require("./routes/doctorRoutes"));
-app.use('/api/products', require('./routes/productRoutes'));
+// Routes
+app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes')); // <--- Cette ligne est cruciale
 
-app.get("/", (req, res) => { res.send("API Running..."); });
+// Route de test
+app.get('/', (req, res) => {
+    res.json({ 
+        message: 'API AllergoCare en ligne',
+        database: 'MongoDB Atlas',
+        status: 'OK'
+    });
+});
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 8000;
 app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+    console.log(`✅ Serveur démarré sur le port ${PORT}`);
+    console.log(`🌐 http://localhost:${PORT}`);
 });
