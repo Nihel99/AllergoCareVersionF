@@ -1,9 +1,8 @@
-// server.js
 require('dotenv').config();
-
 const express = require('express');
 const cors = require('cors');
 const connectDB = require('./config/db');
+const path = require('path');
 
 // Connexion à MongoDB
 connectDB();
@@ -12,31 +11,37 @@ const app = express();
 
 // Configuration CORS
 app.use(cors({
-  origin: '*',
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
+    origin: '*',
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept']
 }));
 
 // Middleware pour parser le JSON
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Servir les fichiers statiques (images)
+app.use('/images', express.static('images'));
+app.use('/uploads', express.static('uploads'));
+
 // Routes
 app.use('/api/auth', require('./routes/authRoutes'));
-app.use('/api/admin', require('./routes/adminRoutes')); // <--- Cette ligne est cruciale
+app.use('/api/magasin', require('./routes/magasinRoutes'));
+app.use('/api/admin', require('./routes/adminRoutes'));
+app.use('/api/posts', require('./routes/postRoutes')); // Ajouté
 
 // Route de test
 app.get('/', (req, res) => {
-    res.json({ 
-        message: 'API AllergoCare en ligne',
-        database: 'MongoDB Atlas',
-        status: 'OK'
-    });
+    res.json({ 
+        message: 'API AllergoCare en ligne',
+        database: 'MongoDB Atlas',
+        status: 'OK'
+    });
 });
 
 const PORT = process.env.PORT || 8000;
-app.listen(PORT, () => {
-    console.log(`✅ Serveur démarré sur le port ${PORT}`);
-    console.log(`🌐 http://localhost:${PORT}`);
+app.listen(PORT, '0.0.0.0', () => {
+    console.log(`✅ Serveur démarré sur le port ${PORT}`);
+    console.log(`🌐 http://localhost:${PORT}`);
 });

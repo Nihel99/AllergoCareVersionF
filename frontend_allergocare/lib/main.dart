@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:frontend_allergocare/screens/auth/accueil_screen.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../screens/auth/accueil_screen.dart';
 
 void main() {
-  runApp(const AllergoCareApp());
+  runApp(const MyApp());
 }
 
-class AllergoCareApp extends StatelessWidget {
-  const AllergoCareApp({super.key});
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -15,13 +15,8 @@ class AllergoCareApp extends StatelessWidget {
       title: 'AllergoCare',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        primaryColor: const Color(0xFF2E7D32),
-        fontFamily: GoogleFonts.poppins().fontFamily,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2E7D32),
-          primary: const Color(0xFF2E7D32),
-        ),
-        useMaterial3: true,
+        primarySwatch: Colors.green,
+        textTheme: GoogleFonts.poppinsTextTheme(),
       ),
       home: const AccueilScreen(),
     );

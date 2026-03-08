@@ -7,7 +7,12 @@ import 'connexion_screen.dart';
 class NouveauMotDePasseScreen extends StatefulWidget {
   final String email;
   final String codeOTP;
-  const NouveauMotDePasseScreen({super.key, required this.email, required this.codeOTP});
+  
+  const NouveauMotDePasseScreen({
+    super.key, 
+    required this.email, 
+    required this.codeOTP
+  });
 
   @override
   State<NouveauMotDePasseScreen> createState() => _NouveauMotDePasseScreenState();
@@ -17,9 +22,15 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
   final _newController = TextEditingController();
   final _confirmController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
+  
   bool _isLoading = false;
   bool _showPassword = false;
   final AuthService _authService = AuthService();
+
+  // Constantes de couleurs
+  static const Color bleuAllergo = Color(0xFF50A5D5);
+  static const Color jauneAllergo = Color(0xFFFFC107);
+  static const Color grisClair = Color(0xFFF8F9FA);
 
   @override
   void dispose() {
@@ -30,6 +41,8 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = Responsive.isMobile(context);
+    
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -55,72 +68,122 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
                     Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF50A5D5).withOpacity(0.1),
+                        color: bleuAllergo.withOpacity(0.1),
                         shape: BoxShape.circle,
-                        border: Border.all(color: const Color(0xFFFFC107).withOpacity(0.2), width: 2), // Bordure légère JAUNE
+                        border: Border.all(
+                          color: jauneAllergo.withOpacity(0.3), 
+                          width: 2,
+                        ),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.verified_user_rounded, 
-                        size: 60, 
-                        color: Color(0xFF50A5D5)
+                        size: isMobile ? 50 : 60, 
+                        color: bleuAllergo,
                       ),
                     ),
+                    
                     const SizedBox(height: 30),
+                    
                     Text(
                       "Nouveau mot de passe",
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(
-                        fontSize: Responsive.isMobile(context) ? 22 : 26,
+                        fontSize: Responsive.fontSize(
+                          context: context,
+                          mobile: 22,
+                          tablet: 24,
+                          desktop: 26,
+                        ),
                         fontWeight: FontWeight.bold,
-                        color: const Color(0xFF50A5D5), // BLEU
+                        color: bleuAllergo,
                       ),
                     ),
+                    
                     const SizedBox(height: 12),
+                    
                     Text(
                       "Sécurisez votre compte avec un mot de passe robuste.",
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(
                         fontSize: 14, 
-                        color: Colors.grey[600]
+                        color: Colors.grey[600],
                       ),
                     ),
+                    
                     const SizedBox(height: 40),
                     
-                    _buildField("Nouveau mot de passe", _newController),
+                    // Champ Nouveau mot de passe
+                    _buildField(
+                      "Nouveau mot de passe", 
+                      _newController,
+                    ),
+                    
                     const SizedBox(height: 20),
-                    _buildField("Confirmer le mot de passe", _confirmController, isConfirm: true),
+                    
+                    // Champ Confirmation
+                    _buildField(
+                      "Confirmer le mot de passe", 
+                      _confirmController, 
+                      isConfirm: true,
+                    ),
                     
                     const SizedBox(height: 40),
                     
-                    // Bouton d'action en BLEU (Identité) avec texte JAUNE ou Blanc
+                    // Bouton de réinitialisation
                     SizedBox(
                       width: double.infinity,
                       height: 55,
                       child: ElevatedButton(
                         onPressed: _isLoading ? null : _resetPassword,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF50A5D5), // BLEU
+                          backgroundColor: bleuAllergo,
                           foregroundColor: Colors.white,
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(15),
-                            side: const BorderSide(color: Color(0xFFFFC107), width: 1), // Ligne JAUNE discrète
+                            side: BorderSide(
+                              color: jauneAllergo.withOpacity(0.5), 
+                              width: 1.5,
+                            ),
                           ),
                         ),
                         child: _isLoading
-                            ? const SizedBox(
+                            ? SizedBox(
                                 height: 20, 
                                 width: 20, 
-                                child: CircularProgressIndicator(color: Color(0xFFFFC107), strokeWidth: 2) // Loader JAUNE
+                                child: CircularProgressIndicator(
+                                  color: jauneAllergo, 
+                                  strokeWidth: 2,
+                                ),
                               )
                             : Text(
-                                "RÉINITIALISER LE COMPTE", 
+                                "RÉINITIALISER LE MOT DE PASSE", 
                                 style: GoogleFonts.poppins(
                                   fontSize: 16, 
                                   fontWeight: FontWeight.bold,
-                                  color: const Color(0xFFFFC107), // Texte JAUNE pour le contraste
-                                )
+                                  color: jauneAllergo,
+                                ),
                               ),
+                      ),
+                    ),
+                    
+                    const SizedBox(height: 20),
+                    
+                    // Lien vers la connexion
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pushAndRemoveUntil(
+                          context, 
+                          MaterialPageRoute(builder: (_) => const ConnexionScreen()), 
+                          (route) => false,
+                        );
+                      },
+                      child: Text(
+                        "Retour à la connexion",
+                        style: GoogleFonts.poppins(
+                          color: Colors.grey[600],
+                          fontSize: 14,
+                        ),
                       ),
                     ),
                   ],
@@ -133,46 +196,82 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
     );
   }
 
-  Widget _buildField(String label, TextEditingController ctrl, {bool isConfirm = false}) {
+  Widget _buildField(
+    String label, 
+    TextEditingController controller, {
+    bool isConfirm = false,
+  }) {
     return TextFormField(
-      controller: ctrl,
+      controller: controller,
       obscureText: !_showPassword,
       style: GoogleFonts.poppins(fontSize: 15),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: Colors.grey[600]),
-        prefixIcon: const Icon(Icons.lock_open_rounded, color: Color(0xFFFFC107)), // Icône JAUNE
+        labelStyle: GoogleFonts.poppins(
+          color: Colors.grey[600],
+          fontSize: 14,
+        ),
+        hintStyle: GoogleFonts.poppins(
+          color: Colors.grey[400],
+          fontSize: 14,
+        ),
+        prefixIcon: Icon(
+          Icons.lock_outline_rounded, 
+          color: jauneAllergo,
+          size: 22,
+        ),
         suffixIcon: IconButton(
           icon: Icon(
-            _showPassword ? Icons.visibility : Icons.visibility_off, 
-            color: const Color(0xFF50A5D5), // Eye icon en BLEU
-            size: 20,
+            _showPassword ? Icons.visibility_rounded : Icons.visibility_off_rounded, 
+            color: bleuAllergo,
+            size: 22,
           ),
           onPressed: () => setState(() => _showPassword = !_showPassword),
         ),
         filled: true,
-        fillColor: const Color(0xFFF8F9FA),
+        fillColor: grisClair,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
           borderSide: BorderSide.none,
         ),
-        // Bordure JAUNE lors du focus pour attirer l'attention
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: BorderSide.none,
+        ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: Color(0xFFFFC107), width: 2),
+          borderSide: const BorderSide(color: jauneAllergo, width: 2),
         ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: const BorderSide(color: Colors.red, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(15),
+          borderSide: const BorderSide(color: Colors.red, width: 2),
+        ),
+        contentPadding: const EdgeInsets.symmetric(vertical: 16),
       ),
-      validator: (v) {
-        if (v == null || v.isEmpty) return "Ce champ est requis";
-        if (v.length < 6) return "Minimum 6 caractères";
-        if (isConfirm && v != _newController.text) return "Les mots de passe ne correspondent pas";
+      validator: (value) {
+        if (value == null || value.isEmpty) {
+          return "Ce champ est requis";
+        }
+        if (value.length < 6) {
+          return "Minimum 6 caractères";
+        }
+        if (isConfirm && value != _newController.text) {
+          return "Les mots de passe ne correspondent pas";
+        }
         return null;
       },
     );
   }
 
   Future<void> _resetPassword() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+    
     setState(() => _isLoading = true);
 
     try {
@@ -183,11 +282,16 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
       );
 
       if (!mounted) return;
+      
       setState(() => _isLoading = false);
 
       if (resultat != null && resultat['succes'] == true) {
-        _showSnackBar("✅ Mot de passe mis à jour.", const Color(0xFF50A5D5)); // Fond BLEU
+        _showSnackBar(
+          "✅ Mot de passe réinitialisé avec succès !", 
+          bleuAllergo,
+        );
         
+        // Redirection après 1.5 secondes
         Future.delayed(const Duration(milliseconds: 1500), () {
           if (mounted) {
             Navigator.pushAndRemoveUntil(
@@ -198,11 +302,18 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
           }
         });
       } else {
-        _showSnackBar(resultat?['message'] ?? "Erreur de réinitialisation", const Color(0xFFFFC107)); // Fond JAUNE
+        _showSnackBar(
+          resultat?['message'] ?? "❌ Erreur de réinitialisation", 
+          Colors.redAccent,
+        );
       }
     } catch (e) {
       setState(() => _isLoading = false);
-      _showSnackBar("Erreur de connexion au serveur", Colors.redAccent);
+      _showSnackBar(
+        "❌ Erreur de connexion au serveur", 
+        Colors.redAccent,
+      );
+      debugPrint("❌ Erreur réinitialisation: $e");
     }
   }
 
@@ -213,13 +324,16 @@ class _NouveauMotDePasseScreenState extends State<NouveauMotDePasseScreen> {
           message, 
           style: GoogleFonts.poppins(
             fontWeight: FontWeight.w500,
-            color: bgColor == const Color(0xFFFFC107) ? Colors.black : Colors.white
-          )
+            color: bgColor == Colors.redAccent ? Colors.white : Colors.white,
+          ),
         ),
         backgroundColor: bgColor,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+        duration: const Duration(seconds: 3),
       ),
     );
   }

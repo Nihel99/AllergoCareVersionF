@@ -13,6 +13,15 @@ const medecinSchema = new mongoose.Schema({
     adresseCabinet: { type: String, required: true },
     telephoneCabinet: { type: String, required: true },
     estVerifie: { type: Boolean, default: false },
+    estAccepte: { type: Boolean, default: false },
+    statut: { 
+        type: String, 
+        enum: ['en_attente', 'accepte', 'refuse'],
+        default: 'en_attente'
+    },
+    messageRejet: { type: String },
+    dateInscription: { type: Date, default: Date.now },
+    dateAcceptation: { type: Date },
     
     // OTP
     codeOTP: { type: String },

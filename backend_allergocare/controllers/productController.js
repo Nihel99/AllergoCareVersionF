@@ -1,4 +1,4 @@
-const Product = require('../models/Product');
+const Product = require('../models/Produit');
 
 exports.addProduct = async (req, res) => {
     try {

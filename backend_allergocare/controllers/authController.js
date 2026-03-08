@@ -35,6 +35,56 @@ function validerFormatPatente(numeroPatente) {
     return { valide: true, message: "Format valide" };
 }
 
+// --- MODIFIER PROFIL MÉDECIN (avec Image) ---
+exports.modifierProfilMedecin = async (req, res) => {
+    try {
+        const { email } = req.params;
+        const { nom, prenom, specialite, adresseCabinet, telephoneCabinet } = req.body;
+
+        // Préparation des données de mise à jour
+        let updateData = { 
+            nom, 
+            prenom, 
+            specialite, 
+            adresseCabinet, 
+            telephoneCabinet 
+        };
+
+        // Si une nouvelle image est téléchargée via Multer
+        if (req.file) {
+            // On génère l'URL complète pour que Flutter puisse l'afficher
+            updateData.imageUrl = `${req.protocol}://${req.get('host')}/images/${req.file.filename}`;
+        }
+
+        // Mise à jour dans la base de données
+        const medecinMisAJour = await Medecin.findOneAndUpdate(
+            { email: email },
+            { $set: updateData },
+            { new: true } // Retourne l'objet modifié
+        );
+
+        if (!medecinMisAJour) {
+            return res.status(404).json({ 
+                succes: false, 
+                message: "Médecin non trouvé." 
+            });
+        }
+
+        res.status(200).json({
+            succes: true,
+            message: "Profil mis à jour avec succès",
+            utilisateur: medecinMisAJour
+        });
+
+    } catch (err) {
+        console.error("Erreur mise à jour profil médecin:", err);
+        res.status(500).json({ 
+            succes: false, 
+            message: "Erreur serveur : " + err.message 
+        });
+    }
+};
+
 // --- INSCRIPTION PERSONNE ALLERGIQUE ---
 exports.inscrirePersonneAllergique = async (req, res) => {
     try {
@@ -168,11 +218,10 @@ exports.inscrireMedecin = async (req, res) => {
 };
 
 // --- INSCRIPTION MAGASIN ---
-// --- DANS VOTRE CONTROLLER NODE.JS ---
 exports.inscrireMagasin = async (req, res) => {
     try {
         const { 
-            nomresponsable, // <--- Assurez-vous que Flutter envoie ce nom exact
+            nomresponsable,
             prenomresponsable, 
             email, 
             motDePasse, 
@@ -183,8 +232,6 @@ exports.inscrireMagasin = async (req, res) => {
             telephoneMagasin 
         } = req.body;
 
-        // ... reste du code
-        
         // Vérifier si l'email existe déjà
         const existeDansPersonne = await PersonneAllergique.findOne({ email });
         const existeDansMedecin = await Medecin.findOne({ email });
@@ -274,7 +321,6 @@ exports.verifierOTP = async (req, res) => {
         
         let utilisateur;
         
-        // Chercher dans le bon modèle selon le type
         if (type === 'personneAllergique') {
             utilisateur = await PersonneAllergique.findOne({ email });
         } else if (type === 'medecin') {
@@ -282,45 +328,46 @@ exports.verifierOTP = async (req, res) => {
         } else if (type === 'magasin') {
             utilisateur = await Magasin.findOne({ email });
         } else {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Type d'utilisateur invalide." 
-            });
+            return res.status(400).json({ succes: false, message: "Type d'utilisateur invalide." });
         }
 
         if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Utilisateur non trouvé." 
-            });
+            return res.status(404).json({ succes: false, message: "Utilisateur non trouvé." });
         }
 
+        // Si déjà vérifié, on connecte quand même
         if (utilisateur.estVerifie) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Compte déjà vérifié." 
+            const token = jwt.sign(
+                { id: utilisateur._id, type: type }, 
+                process.env.JWT_SECRET || 'VOTRE_CLE_SECRETE', 
+                { expiresIn: '24h' }
+            );
+
+            return res.status(200).json({ 
+                succes: true, 
+                message: "Compte déjà vérifié.",
+                token,
+                type: type,
+                utilisateur: {
+                    id: utilisateur._id,
+                    nom: utilisateur.nom,
+                    prenom: utilisateur.prenom,
+                    email: utilisateur.email,
+                    specialite: utilisateur.specialite
+                }
             });
         }
 
         if (!utilisateur.codeOTP || !utilisateur.expirationOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Aucun code de vérification trouvé." 
-            });
+            return res.status(400).json({ succes: false, message: "Aucun code trouvé." });
         }
 
         if (new Date() > utilisateur.expirationOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Code expiré. Demandez un nouveau code." 
-            });
+            return res.status(400).json({ succes: false, message: "Code expiré." });
         }
 
         if (utilisateur.codeOTP !== codeOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Code incorrect." 
-            });
+            return res.status(400).json({ succes: false, message: "Code incorrect." });
         }
 
         utilisateur.estVerifie = true;
@@ -328,7 +375,6 @@ exports.verifierOTP = async (req, res) => {
         utilisateur.expirationOTP = undefined;
         await utilisateur.save();
 
-        // Générer token JWT
         const token = jwt.sign(
             { id: utilisateur._id, type: type }, 
             process.env.JWT_SECRET || 'VOTRE_CLE_SECRETE', 
@@ -350,19 +396,81 @@ exports.verifierOTP = async (req, res) => {
         
     } catch (err) {
         console.error("Erreur vérification OTP:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur" 
+        res.status(500).json({ succes: false, message: "Erreur serveur" });
+    }
+};
+
+// --- RENVOYER OTP (AJOUTÉ) ---
+exports.renvoyerOTP = async (req, res) => {
+    try {
+        const { email, type } = req.body;
+        
+        let utilisateur;
+        
+        if (type === 'personneAllergique') {
+            utilisateur = await PersonneAllergique.findOne({ email });
+        } else if (type === 'medecin') {
+            utilisateur = await Medecin.findOne({ email });
+        } else if (type === 'magasin') {
+            utilisateur = await Magasin.findOne({ email });
+        } else {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "Type d'utilisateur invalide." 
+            });
+        }
+
+        if (!utilisateur) {
+            return res.status(404).json({ 
+                succes: false, 
+                message: "Utilisateur non trouvé." 
+            });
+        }
+
+        // Générer un nouveau code OTP
+        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
+        const expirationOTP = new Date();
+        expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
+
+        utilisateur.codeOTP = codeOTP;
+        utilisateur.expirationOTP = expirationOTP;
+        await utilisateur.save();
+
+        // Envoyer l'email avec le nouveau code
+        await transporter.sendMail({
+            from: 'AllergoCare <isramachlouch2004@gmail.com>',
+            to: email,
+            subject: 'Nouveau code de vérification - AllergoCare',
+            html: `
+                <div style="font-family: Arial, sans-serif; padding: 20px;">
+                    <h2 style="color: #50A5D5;">Nouveau code de vérification</h2>
+                    <p>Voici votre nouveau code :</p>
+                    <h1 style="font-size: 40px; color: #4CAF86; letter-spacing: 5px;">${codeOTP}</h1>
+                    <p>Ce code est valable 5 minutes.</p>
+                </div>
+            `
+        });
+
+        res.json({
+            succes: true,
+            message: "Nouveau code envoyé avec succès"
+        });
+
+    } catch (error) {
+        console.error("❌ Erreur renvoi OTP:", error);
+        res.status(500).json({
+            succes: false,
+            message: "Erreur lors du renvoi du code"
         });
     }
 };
 
-// --- CONNEXION (détection automatique du type) ---
+// --- CONNEXION ---
 exports.connexion = async (req, res) => {
     try {
         const { email, motDePasse } = req.body;
         
-        // Chercher dans chaque modèle
+        // 1. Chercher l'utilisateur dans les différents modèles
         let utilisateur = await PersonneAllergique.findOne({ email });
         let type = 'personneAllergique';
         
@@ -376,6 +484,7 @@ exports.connexion = async (req, res) => {
             type = 'magasin';
         }
         
+        // 2. Vérifications de sécurité
         if (!utilisateur) {
             return res.status(404).json({ 
                 succes: false, 
@@ -398,48 +507,47 @@ exports.connexion = async (req, res) => {
             });
         }
 
+        // 3. Génération du Token JWT
         const token = jwt.sign(
             { id: utilisateur._id, type: type }, 
             process.env.JWT_SECRET || 'VOTRE_CLE_SECRETE', 
             { expiresIn: '24h' }
         );
         
-        // Préparer les données selon le type
+        // 4. PRÉPARATION DES DONNÉES
         const donneesUtilisateur = {
             id: utilisateur._id,
-            nom: utilisateur.nom,
-            prenom: utilisateur.prenom,
+            nom: utilisateur.nom || utilisateur.nomresponsable || "", 
+            prenom: utilisateur.prenom || utilisateur.prenomresponsable || "",
             email: utilisateur.email,
             type: type
         };
         
+        // Ajout des spécificités par rôle
         if (type === 'medecin') {
             donneesUtilisateur.specialite = utilisateur.specialite;
             donneesUtilisateur.adresseCabinet = utilisateur.adresseCabinet;
             donneesUtilisateur.telephoneCabinet = utilisateur.telephoneCabinet;
         } else if (type === 'magasin') {
+            donneesUtilisateur.nomBoutique = utilisateur.nomBoutique;
             donneesUtilisateur.typeMagasin = utilisateur.typeMagasin;
             donneesUtilisateur.numeroPatente = utilisateur.numeroPatente;
-            donneesUtilisateur.adresseMagasin = utilisateur.adresseMagasin;
-            donneesUtilisateur.telephoneMagasin = utilisateur.telephoneMagasin;
-            donneesUtilisateur.nomBoutique = utilisateur.nomBoutique;
         } else {
             donneesUtilisateur.allergies = utilisateur.allergies;
         }
         
+        // 5. Envoi de la réponse structurée
         res.status(200).json({ 
             succes: true, 
             token, 
             type,
-            utilisateur: donneesUtilisateur 
+            user: donneesUtilisateur,
+            utilisateur: donneesUtilisateur
         });
         
     } catch (err) {
         console.error("Erreur connexion:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur" 
-        });
+        res.status(500).json({ succes: false, message: "Erreur serveur" });
     }
 };
 
@@ -621,20 +729,18 @@ exports.reinitialiserMotDePasse = async (req, res) => {
         if (!utilisateur.codeOTP || utilisateur.codeOTP !== codeOTP) {
             return res.status(400).json({ 
                 succes: false, 
-                message: "Code invalide. Veuillez recommencer." 
+                message: "Code invalide." 
             });
         }
 
         if (new Date() > utilisateur.expirationOTP) {
             return res.status(400).json({ 
                 succes: false, 
-                message: "Code expiré. Veuillez recommencer." 
+                message: "Code expiré." 
             });
         }
 
-        const salt = await bcrypt.genSalt(10);
-        const motDePasseHash = await bcrypt.hash(nouveauMotDePasse, salt);
-
+        const motDePasseHash = await bcrypt.hash(nouveauMotDePasse, 10);
         utilisateur.motDePasse = motDePasseHash;
         utilisateur.codeOTP = undefined;
         utilisateur.expirationOTP = undefined;
@@ -646,72 +752,7 @@ exports.reinitialiserMotDePasse = async (req, res) => {
         });
         
     } catch (err) {
-        console.error("Erreur réinitialisation:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur" 
-        });
-    }
-};
-
-// --- RENVOYER OTP ---
-exports.renvoyerOTP = async (req, res) => {
-    try {
-        const { email, type } = req.body;
-        
-        let utilisateur;
-        
-        if (type === 'personneAllergique') {
-            utilisateur = await PersonneAllergique.findOne({ email });
-        } else if (type === 'medecin') {
-            utilisateur = await Medecin.findOne({ email });
-        } else if (type === 'magasin') {
-            utilisateur = await Magasin.findOne({ email });
-        }
-        
-        if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Utilisateur non trouvé." 
-            });
-        }
-        
-        if (utilisateur.estVerifie) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Compte déjà vérifié." 
-            });
-        }
-        
-        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
-        const expirationOTP = new Date();
-        expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
-        
-        utilisateur.codeOTP = codeOTP;
-        utilisateur.expirationOTP = expirationOTP;
-        await utilisateur.save();
-        
-        await transporter.sendMail({
-            from: 'AllergoCare <nihelbenhamida41@gmail.com>',
-            to: email,
-            subject: 'Nouveau code de vérification',
-            html: `
-                <div style="font-family: Arial, sans-serif;">
-                    <h2 style="color: #00C853;">Nouveau code de vérification</h2>
-                    <p>Votre nouveau code est :</p>
-                    <h1 style="color: #00C853; font-size: 32px;">${codeOTP}</h1>
-                    <p>Ce code est valable 5 minutes.</p>
-                </div>
-            `
-        });
-        
-        res.status(200).json({ 
-            succes: true, 
-            message: "Nouveau code envoyé." 
-        });
-        
-    } catch (err) {
-        console.error("Erreur renvoi OTP:", err);
+        console.error("Erreur réinitialisation mot de passe:", err);
         res.status(500).json({ 
             succes: false, 
             message: "Erreur serveur" 

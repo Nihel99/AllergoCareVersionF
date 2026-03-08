@@ -7,6 +7,13 @@ const personneAllergiqueSchema = new mongoose.Schema({
     motDePasse: { type: String, required: true },
     allergies: { type: [String], default: [] },
     estVerifie: { type: Boolean, default: false },
+    estAccepte: { type: Boolean, default: true }, // Auto-accepté
+    statut: { 
+        type: String, 
+        enum: ['accepte'],
+        default: 'accepte'
+    },
+    dateInscription: { type: Date, default: Date.now },
     
     // OTP
     codeOTP: { type: String },

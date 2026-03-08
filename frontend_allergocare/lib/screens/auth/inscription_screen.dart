@@ -1,5 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http/http.dart' as http;
 import '../../services/auth_service.dart';
 import 'otp_screen.dart';
 import '../../respensives/responsive.dart';
@@ -24,12 +29,20 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   final _prenomController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  
+  // Controllers Médecin
   final _adresseCabinetController = TextEditingController();
   final _telephoneCabinetController = TextEditingController();
-  final _numeroPatenteController = TextEditingController();
+  
+  // Controllers Magasin
   final _adresseMagasinController = TextEditingController();
   final _telephoneMagasinController = TextEditingController();
-  final _nomBoutiqueController = TextEditingController();
+  final _nomMagasinController = TextEditingController();
+  
+  // Fichier pour la carte fiscale
+  File? _photoCarteFiscaleFile;
+  Uint8List? _webImageBytes;
+  String? _webImageName;
 
   String _selectedRole = 'personneAllergique';
   String? _selectedSpecialite;
@@ -45,24 +58,26 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   String? _specialiteError;
   String? _adresseCabinetError;
   String? _telephoneCabinetError;
-  String? _nomBoutiqueError;
+  String? _nomMagasinError;
   String? _typeMagasinError;
-  String? _numeroPatenteError;
   String? _adresseMagasinError;
   String? _telephoneMagasinError;
+  String? _photoCarteFiscaleError;
 
   final List<String> _specialites = ['Allergologue', 'Nutritionniste'];
   final List<String> _typesMagasin = ['Grande surface', 'Magasin bio', 'Pharmacie', 'Boutique bio', 'Health food store'];
 
   @override
   void dispose() {
-    for (var controller in [
-      _nomController, _prenomController, _emailController, _passwordController,
-      _adresseCabinetController, _telephoneCabinetController, _numeroPatenteController,
-      _adresseMagasinController, _telephoneMagasinController, _nomBoutiqueController
-    ]) {
-      controller.dispose();
-    }
+    _nomController.dispose();
+    _prenomController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    _adresseCabinetController.dispose();
+    _telephoneCabinetController.dispose();
+    _adresseMagasinController.dispose();
+    _telephoneMagasinController.dispose();
+    _nomMagasinController.dispose();
     super.dispose();
   }
 
@@ -73,14 +88,15 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     _passwordController.clear();
     _adresseCabinetController.clear();
     _telephoneCabinetController.clear();
-    _numeroPatenteController.clear();
     _adresseMagasinController.clear();
     _telephoneMagasinController.clear();
-    _nomBoutiqueController.clear();
+    _nomMagasinController.clear();
+    _photoCarteFiscaleFile = null;
+    _webImageBytes = null;
+    _webImageName = null;
     _selectedSpecialite = null;
     _selectedTypeMagasin = null;
     
-    // Réinitialiser toutes les erreurs
     _nomError = null;
     _prenomError = null;
     _emailError = null;
@@ -88,16 +104,41 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     _specialiteError = null;
     _adresseCabinetError = null;
     _telephoneCabinetError = null;
-    _nomBoutiqueError = null;
+    _nomMagasinError = null;
     _typeMagasinError = null;
-    _numeroPatenteError = null;
     _adresseMagasinError = null;
     _telephoneMagasinError = null;
+    _photoCarteFiscaleError = null;
+  }
+
+  Future<void> _pickImage() async {
+    final picker = ImagePicker();
+    final pickedFile = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 85,
+    );
+    
+    if (pickedFile != null) {
+      if (kIsWeb) {
+        final bytes = await pickedFile.readAsBytes();
+        setState(() {
+          _webImageBytes = bytes;
+          _webImageName = pickedFile.name;
+          _photoCarteFiscaleError = null;
+        });
+      } else {
+        setState(() {
+          _photoCarteFiscaleFile = File(pickedFile.path);
+          _photoCarteFiscaleError = null;
+        });
+      }
+    }
   }
 
   bool _validateFields() {
     setState(() {
-      // Réinitialiser toutes les erreurs
       _nomError = null;
       _prenomError = null;
       _emailError = null;
@@ -105,22 +146,20 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       _specialiteError = null;
       _adresseCabinetError = null;
       _telephoneCabinetError = null;
-      _nomBoutiqueError = null;
+      _nomMagasinError = null;
       _typeMagasinError = null;
-      _numeroPatenteError = null;
       _adresseMagasinError = null;
       _telephoneMagasinError = null;
+      _photoCarteFiscaleError = null;
     });
 
     bool isValid = true;
 
-    // Validation Nom
     if (_nomController.text.trim().isEmpty) {
       setState(() => _nomError = "Le nom est requis");
       isValid = false;
     }
 
-    // Validation Prénom
     if (_prenomController.text.trim().isEmpty) {
       String message = _selectedRole == 'magasin' 
           ? "Le prénom du responsable est requis" 
@@ -129,7 +168,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       isValid = false;
     }
 
-    // Validation Email
     final email = _emailController.text.trim();
     if (email.isEmpty) {
       setState(() => _emailError = "L'email est requis");
@@ -139,7 +177,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       isValid = false;
     }
 
-    // Validation Mot de passe
     final password = _passwordController.text;
     if (password.isEmpty) {
       setState(() => _passwordError = "Le mot de passe est requis");
@@ -149,7 +186,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       isValid = false;
     }
 
-    // Validation spécifique pour Médecin
     if (_selectedRole == 'medecin') {
       if (_selectedSpecialite == null) {
         setState(() => _specialiteError = "Sélectionnez une spécialité");
@@ -165,20 +201,14 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       }
     }
 
-    // Validation spécifique pour Magasin
     if (_selectedRole == 'magasin') {
-      if (_nomBoutiqueController.text.trim().isEmpty) {
-        setState(() => _nomBoutiqueError = "Le nom de la boutique est requis");
+      if (_nomMagasinController.text.trim().isEmpty) {
+        setState(() => _nomMagasinError = "Le nom du magasin est requis");
         isValid = false;
       }
       
       if (_selectedTypeMagasin == null) {
         setState(() => _typeMagasinError = "Sélectionnez le type de magasin");
-        isValid = false;
-      }
-      
-      if (_numeroPatenteController.text.trim().isEmpty) {
-        setState(() => _numeroPatenteError = "Le numéro de patente est requis");
         isValid = false;
       }
       
@@ -191,9 +221,63 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
         setState(() => _telephoneMagasinError = "Le téléphone est requis");
         isValid = false;
       }
+
+      if (kIsWeb) {
+        if (_webImageBytes == null) {
+          setState(() => _photoCarteFiscaleError = "La photo de la carte fiscale est requise");
+          isValid = false;
+        }
+      } else {
+        if (_photoCarteFiscaleFile == null) {
+          setState(() => _photoCarteFiscaleError = "La photo de la carte fiscale est requise");
+          isValid = false;
+        }
+      }
     }
 
     return isValid;
+  }
+
+  Widget _buildImagePreview() {
+    if (kIsWeb) {
+      if (_webImageBytes != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(
+            _webImageBytes!,
+            height: 100,
+            width: double.infinity,
+            fit: BoxFit.cover,
+          ),
+        );
+      }
+    } else {
+      if (_photoCarteFiscaleFile != null) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.file(
+            _photoCarteFiscaleFile!,
+            height: 100,
+            width: double.infinity,
+            fit: BoxFit.cover,
+          ),
+        );
+      }
+    }
+    
+    return Icon(
+      Icons.cloud_upload_outlined,
+      size: 50,
+      color: Colors.grey[400],
+    );
+  }
+
+  String _getFileName() {
+    if (kIsWeb) {
+      return _webImageName ?? '';
+    } else {
+      return _photoCarteFiscaleFile?.path.split('/').last ?? '';
+    }
   }
 
   @override
@@ -247,7 +331,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     ),
                     const SizedBox(height: 30),
 
-                    // Champ Nom avec erreur
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -269,7 +352,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     
                     const SizedBox(height: 15),
                     
-                    // Champ Prénom avec erreur
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -291,7 +373,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     
                     const SizedBox(height: 15),
                     
-                    // Champ Email avec erreur
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -314,7 +395,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     
                     const SizedBox(height: 15),
                     
-                    // Champ Mot de passe avec erreur
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -330,13 +410,11 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                       ],
                     ),
 
-                    // Champs Dynamiques
                     if (_selectedRole == 'medecin') ..._buildMedecinFields(),
                     if (_selectedRole == 'magasin') ..._buildMagasinFields(),
 
                     const SizedBox(height: 40),
 
-                    // Bouton S'inscrire
                     SizedBox(
                       width: double.infinity,
                       height: 55,
@@ -366,8 +444,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     );
   }
 
-  // --- WIDGETS DE SAISIE ---
-
   Widget _buildField(TextEditingController controller, String label, IconData icon, 
       {TextInputType? keyboardType}) {
     return TextFormField(
@@ -392,7 +468,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
         ),
       ),
       onChanged: (value) {
-        // Effacer les erreurs quand l'utilisateur tape
         if (label.contains("Nom") && _nomError != null) {
           setState(() => _nomError = null);
         }
@@ -404,9 +479,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
         }
         if (label == "Mot de passe" && _passwordError != null) {
           setState(() => _passwordError = null);
-        }
-        if (label.contains("Patente") && _numeroPatenteError != null) {
-          setState(() => _numeroPatenteError = null);
         }
       },
     );
@@ -450,7 +522,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     return [
       const SizedBox(height: 15),
       
-      // Spécialité avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -476,7 +547,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
-      // Adresse cabinet avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -494,7 +564,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
-      // Téléphone cabinet avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -516,16 +585,15 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     return [
       const SizedBox(height: 15),
       
-      // Nom de la boutique avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildField(_nomBoutiqueController, "Nom de la boutique", Icons.store_mall_directory_outlined),
-          if (_nomBoutiqueError != null)
+          _buildField(_nomMagasinController, "Nom du magasin", Icons.store_mall_directory_outlined),
+          if (_nomMagasinError != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, left: 12),
               child: Text(
-                _nomBoutiqueError!,
+                _nomMagasinError!,
                 style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
               ),
             ),
@@ -534,7 +602,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
-      // Type de magasin avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -549,7 +616,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
           ),
           if (_typeMagasinError != null)
             Padding(
-              padding: const EdgeInsets.only(top: 5, left: 12), // CORRIGÉ
+              padding: const EdgeInsets.only(top: 5, left: 12),
               child: Text(
                 _typeMagasinError!,
                 style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
@@ -560,25 +627,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
-      // Numéro de patente avec erreur
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildField(_numeroPatenteController, "N° Patente", Icons.badge_outlined),
-          if (_numeroPatenteError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 5, left: 12),
-              child: Text(
-                _numeroPatenteError!,
-                style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
-              ),
-            ),
-        ],
-      ),
-      
-      const SizedBox(height: 15),
-      
-      // Adresse magasin avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -596,7 +644,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
-      // Téléphone magasin avec erreur
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -606,6 +653,87 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
               padding: const EdgeInsets.only(top: 5, left: 12),
               child: Text(
                 _telephoneMagasinError!,
+                style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+
+      const SizedBox(height: 15),
+
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "Carte d'identification fiscale",
+            style: GoogleFonts.poppins(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey[700],
+            ),
+          ),
+          const SizedBox(height: 5),
+          Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+              color: grisClair,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _photoCarteFiscaleError != null ? Colors.red : Colors.grey[200]!,
+              ),
+            ),
+            child: Column(
+              children: [
+                if ((kIsWeb && _webImageBytes != null) || (!kIsWeb && _photoCarteFiscaleFile != null))
+                  Column(
+                    children: [
+                      _buildImagePreview(),
+                      const SizedBox(height: 10),
+                      Text(
+                        "Fichier: ${_getFileName()}",
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          color: Colors.grey[600],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  )
+                else
+                  Icon(
+                    Icons.cloud_upload_outlined,
+                    size: 50,
+                    color: Colors.grey[400],
+                  ),
+                
+                const SizedBox(height: 10),
+                
+                OutlinedButton.icon(
+                  onPressed: _pickImage,
+                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  label: Text(
+                    _getFileName().isEmpty 
+                        ? "Choisir une photo" 
+                        : "Changer la photo",
+                    style: GoogleFonts.poppins(fontSize: 12),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: bleuAllergo,
+                    side: BorderSide(color: bleuAllergo),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_photoCarteFiscaleError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 5, left: 12),
+              child: Text(
+                _photoCarteFiscaleError!,
                 style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
               ),
             ),
@@ -679,7 +807,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   }
 
   Future<void> _handleRegister() async {
-    // Validation des champs
     if (!_validateFields()) {
       return;
     }
@@ -687,6 +814,23 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     setState(() => _isLoading = true);
     
     try {
+      final testUrl = kIsWeb ? "http://localhost:8000" : "http://10.196.68.15:8000";
+      
+      try {
+        final testResponse = await http.get(Uri.parse(testUrl)).timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => throw Exception("Délai d'attente dépassé"),
+        );
+        
+        if (testResponse.statusCode != 200) {
+          throw Exception("Le serveur a répondu avec le code ${testResponse.statusCode}");
+        }
+      } catch (e) {
+        _showSnackBar("❌ Serveur backend non accessible!", Colors.red);
+        setState(() => _isLoading = false);
+        return;
+      }
+      
       AuthService auth = AuthService();
       bool success = false;
       
@@ -729,17 +873,32 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       } 
       else if (_selectedRole == 'magasin') {
         try {
-          success = await auth.inscrireMagasin(
-            nomresponsable: _nomController.text.trim(), 
-            prenomresponsable: _prenomController.text.trim(), 
-            email: _emailController.text.trim(), 
-            motDePasse: _passwordController.text.trim(), 
-            nomBoutique: _nomBoutiqueController.text.trim(), 
-            typeMagasin: _selectedTypeMagasin!, 
-            numeroPatente: _numeroPatenteController.text.trim(), 
-            adresseMagasin: _adresseMagasinController.text.trim(), 
-            telephoneMagasin: _telephoneMagasinController.text.trim()
-          );
+          if (kIsWeb) {
+            success = await auth.inscrireMagasinWeb(
+              nomresponsable: _nomController.text.trim(), 
+              prenomresponsable: _prenomController.text.trim(), 
+              email: _emailController.text.trim(), 
+              motDePasse: _passwordController.text.trim(), 
+              nomMagasin: _nomMagasinController.text.trim(),
+              typeMagasin: _selectedTypeMagasin!, 
+              adresseMagasin: _adresseMagasinController.text.trim(), 
+              telephoneMagasin: _telephoneMagasinController.text.trim(),
+              imageBytes: _webImageBytes!,
+              imageName: _webImageName ?? 'carte_fiscale.jpg',
+            );
+          } else {
+            success = await auth.inscrireMagasin(
+              nomresponsable: _nomController.text.trim(), 
+              prenomresponsable: _prenomController.text.trim(), 
+              email: _emailController.text.trim(), 
+              motDePasse: _passwordController.text.trim(), 
+              nomMagasin: _nomMagasinController.text.trim(),
+              typeMagasin: _selectedTypeMagasin!, 
+              adresseMagasin: _adresseMagasinController.text.trim(), 
+              telephoneMagasin: _telephoneMagasinController.text.trim(),
+              photoCarteFiscale: _photoCarteFiscaleFile!,
+            );
+          }
           
           if (success && mounted) {
             Navigator.push(context, MaterialPageRoute(
@@ -753,32 +912,16 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
           setState(() => _isLoading = false);
           
           String errorMessage = e.toString();
-          // Nettoyer le message d'erreur
           if (errorMessage.startsWith('Exception: ')) {
             errorMessage = errorMessage.substring(11);
           }
           
-          // Analyser le message d'erreur
-          if (errorMessage.contains("Format de patente")) {
-            setState(() {
-              _numeroPatenteError = "Format de patente invalide";
-            });
-          } else if (errorMessage.contains("Email déjà utilisé")) {
-            setState(() {
-              _emailError = "Cet email est déjà utilisé";
-            });
-          } else if (errorMessage.contains("patente est déjà enregistré")) {
-            setState(() {
-              _numeroPatenteError = "Ce numéro de patente existe déjà";
-            });
+          if (errorMessage.contains("Email déjà utilisé")) {
+            setState(() => _emailError = "Cet email est déjà utilisé");
+          } else if (errorMessage.contains("photo") || errorMessage.contains("carte")) {
+            setState(() => _photoCarteFiscaleError = "Erreur avec la photo de la carte fiscale");
           } else {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(errorMessage),
-                backgroundColor: Colors.red,
-                behavior: SnackBarBehavior.floating,
-              ),
-            );
+            _showSnackBar(errorMessage, Colors.red);
           }
           return;
         }
@@ -786,24 +929,22 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
 
       if (!success && mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Erreur d'inscription"),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        _showSnackBar("Erreur d'inscription", Colors.red);
       }
       
     } catch (e) {
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Erreur de connexion: $e"),
-          backgroundColor: Colors.red,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _showSnackBar("Erreur de connexion au serveur", Colors.red);
     }
+  }
+
+  void _showSnackBar(String message, Color bgColor) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message, style: GoogleFonts.poppins()),
+        backgroundColor: bgColor,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 }

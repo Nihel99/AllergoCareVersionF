@@ -3,7 +3,7 @@ class Utilisateur {
   final String nom;
   final String prenom;
   final String email;
-  final String type; // 'personneAllergique', 'medecin', 'magasin'
+  final String type;
   final List<String>? allergies;
   
   // Pour médecin
@@ -13,10 +13,10 @@ class Utilisateur {
   
   // Pour magasin
   final String? typeMagasin;
-  final String? numeroPatente;
   final String? adresseMagasin;
   final String? telephoneMagasin;
   final String? nomBoutique;
+  final int? produitsActifs;
 
   Utilisateur({
     required this.id,
@@ -29,10 +29,10 @@ class Utilisateur {
     this.adresseCabinet,
     this.telephoneCabinet,
     this.typeMagasin,
-    this.numeroPatente,
     this.adresseMagasin,
     this.telephoneMagasin,
     this.nomBoutique,
+    this.produitsActifs,
   });
 
   factory Utilisateur.fromJson(Map<String, dynamic> json) {
@@ -49,10 +49,10 @@ class Utilisateur {
       adresseCabinet: json['adresseCabinet'],
       telephoneCabinet: json['telephoneCabinet'],
       typeMagasin: json['typeMagasin'],
-      numeroPatente: json['numeroPatente'],
       adresseMagasin: json['adresseMagasin'],
       telephoneMagasin: json['telephoneMagasin'],
       nomBoutique: json['nomBoutique'],
+      produitsActifs: json['produitsActifs'],
     );
   }
 

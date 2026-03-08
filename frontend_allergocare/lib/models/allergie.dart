@@ -21,7 +21,6 @@ class Allergie {
     Allergie(nom: "Sésame", icone: "🌱", categorie: "Graines"),
     Allergie(nom: "Moutarde", icone: "🫙", categorie: "Condiments"),
     Allergie(nom: "Céleri", icone: "🥬", categorie: "Légumes"),
-    Allergie(nom: "Lupin", icone: "🌼", categorie: "Légumineuses"),
   ];
 
   static List<String> get noms => allergiesListe.map((a) => a.nom).toList();

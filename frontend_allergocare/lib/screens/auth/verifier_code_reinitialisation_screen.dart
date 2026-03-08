@@ -16,9 +16,16 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
   final List<TextEditingController> _codeControllers = List.generate(6, (_) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
   final AuthService _authService = AuthService();
+  
   bool _isLoading = false;
-  int _tempsRestant = 300;
+  int _tempsRestant = 300; // 5 minutes en secondes
   bool _peutRenvoyer = false;
+
+  // Constantes de couleurs
+  static const Color bleuAllergo = Color(0xFF50A5D5);
+  static const Color vertAllergo = Color(0xFF4CAF86);
+  static const Color jauneAllergo = Color(0xFFFFC107);
+  static const Color grisClair = Color(0xFFF8F9FA);
 
   @override
   void initState() {
@@ -36,6 +43,14 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
       }
     });
   }
+
+  String get _formattedTime {
+    final minutes = (_tempsRestant ~/ 60).toString().padLeft(2, '0');
+    final seconds = (_tempsRestant % 60).toString().padLeft(2, '0');
+    return "$minutes:$seconds";
+  }
+
+  Color get _timerColor => _tempsRestant < 60 ? Colors.red : jauneAllergo;
 
   @override
   void dispose() {
@@ -58,17 +73,13 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
     await _authService.motDePasseOublie(widget.email);
     _startTimer();
     
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text("Nouveau code envoyé !"),
-        backgroundColor: const Color(0xFF50A5D5),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    _showSnackBar("📨 Nouveau code envoyé !", bleuAllergo);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isMobile = Responsive.isMobile(context);
+    
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -93,35 +104,64 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF50A5D5).withOpacity(0.1), 
-                      shape: BoxShape.circle
+                      color: bleuAllergo.withOpacity(0.1), 
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: jauneAllergo.withOpacity(0.3),
+                        width: 2,
+                      ),
                     ),
-                    child: const Icon(Icons.mark_email_read_outlined, size: 60, color: Color(0xFF50A5D5)),
+                    child: Icon(
+                      Icons.mark_email_read_outlined, 
+                      size: isMobile ? 50 : 60, 
+                      color: bleuAllergo,
+                    ),
                   ),
+                  
                   const SizedBox(height: 25),
+                  
                   Text(
                     "Vérification", 
                     style: GoogleFonts.poppins(
-                      fontSize: Responsive.isMobile(context) ? 24 : 28, 
+                      fontSize: Responsive.fontSize(
+                        context: context,
+                        mobile: 24,
+                        tablet: 26,
+                        desktop: 28,
+                      ), 
                       fontWeight: FontWeight.bold, 
-                      color: const Color(0xFF50A5D5)
-                    )
+                      color: bleuAllergo,
+                    ),
                   ),
+                  
                   const SizedBox(height: 10),
+                  
                   Text(
                     "Code envoyé à :", 
                     textAlign: TextAlign.center, 
-                    style: GoogleFonts.poppins(color: Colors.grey[600], fontSize: 14)
-                  ),
-                  Text(
-                    widget.email, 
-                    textAlign: TextAlign.center, 
                     style: GoogleFonts.poppins(
-                      color: const Color(0xFF4CAF86), 
+                      color: Colors.grey[600], 
                       fontSize: 14,
-                      fontWeight: FontWeight.bold
-                    )
+                    ),
                   ),
+                  
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: vertAllergo.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      widget.email, 
+                      textAlign: TextAlign.center, 
+                      style: GoogleFonts.poppins(
+                        color: vertAllergo, 
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  
                   const SizedBox(height: 40),
                   
                   // Grille OTP
@@ -135,36 +175,46 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
                   const SizedBox(height: 35),
                   
                   // Timer
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.timer_outlined, 
-                        color: _tempsRestant < 60 ? Colors.red : const Color(0xFFFFC107), 
-                        size: 18
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        "${(_tempsRestant ~/ 60).toString().padLeft(2, '0')}:${(_tempsRestant % 60).toString().padLeft(2, '0')}",
-                        style: GoogleFonts.poppins(
-                          color: _tempsRestant < 60 ? Colors.red : const Color(0xFFFFC107),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: _timerColor.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.timer_outlined, 
+                          color: _timerColor, 
+                          size: 18,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Text(
+                          _formattedTime,
+                          style: GoogleFonts.poppins(
+                            color: _timerColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   
                   if (_peutRenvoyer) ...[
                     const SizedBox(height: 15),
                     TextButton(
                       onPressed: _renvoyerCode,
+                      style: TextButton.styleFrom(
+                        foregroundColor: bleuAllergo,
+                      ),
                       child: Text(
                         "Renvoyer le code",
                         style: GoogleFonts.poppins(
-                          color: const Color(0xFF50A5D5),
+                          color: bleuAllergo,
                           fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.underline
+                          decoration: TextDecoration.underline,
                         ),
                       ),
                     ),
@@ -173,7 +223,23 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
                   const SizedBox(height: 40),
                   
                   // Bouton VERT
-                  _buildButton("VÉRIFIER LE CODE", () => _verify()),
+                  _buildButton("VÉRIFIER LE CODE", _verify),
+                  
+                  const SizedBox(height: 20),
+                  
+                  // Lien d'aide
+                  TextButton(
+                    onPressed: () {
+                      _showSnackBar("Vérifiez vos spams ou demandez un nouveau code", jauneAllergo);
+                    },
+                    child: Text(
+                      "Code non reçu ?",
+                      style: GoogleFonts.poppins(
+                        color: Colors.grey[600],
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -189,16 +255,20 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
       height: 60,
       margin: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
+        color: grisClair,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: _focusNodes[index].hasFocus 
-            ? const Color(0xFFFFC107) 
-            : (_codeControllers[index].text.isNotEmpty 
-                ? const Color(0xFF4CAF86).withOpacity(0.5) 
-                : Colors.grey[200]!),
+          color: _getBorderColor(index),
           width: 2,
         ),
+        boxShadow: [
+          if (_focusNodes[index].hasFocus)
+            BoxShadow(
+              color: jauneAllergo.withOpacity(0.3),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+        ],
       ),
       child: Center(
         child: TextField(
@@ -210,28 +280,38 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
           style: GoogleFonts.poppins(
             fontSize: 22, 
             fontWeight: FontWeight.bold, 
-            color: const Color(0xFF4CAF86)
+            color: vertAllergo,
           ),
           decoration: const InputDecoration(
             counterText: "", 
             border: InputBorder.none,
           ),
-          onChanged: (v) {
+          onChanged: (value) {
             setState(() {}); 
-            if (v.isNotEmpty && index < 5) {
+            
+            if (value.isNotEmpty && index < 5) {
               _focusNodes[index + 1].requestFocus();
-            } else if (v.isEmpty && index > 0) {
+            } else if (value.isEmpty && index > 0) {
               _focusNodes[index - 1].requestFocus();
             }
             
             // Auto-vérification quand les 6 chiffres sont remplis
-            if (index == 5 && v.isNotEmpty && _currentCode.length == 6) {
+            if (index == 5 && value.isNotEmpty && _currentCode.length == 6) {
               _verify();
             }
           },
         ),
       ),
     );
+  }
+
+  Color _getBorderColor(int index) {
+    if (_focusNodes[index].hasFocus) {
+      return jauneAllergo;
+    } else if (_codeControllers[index].text.isNotEmpty) {
+      return vertAllergo.withOpacity(0.5);
+    }
+    return Colors.grey[200]!;
   }
 
   Widget _buildButton(String text, VoidCallback action) {
@@ -241,37 +321,55 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
       child: ElevatedButton(
         onPressed: _isLoading ? null : action,
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF4CAF86),
+          backgroundColor: vertAllergo,
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+            side: BorderSide(color: jauneAllergo.withOpacity(0.5), width: 1),
+          ),
         ),
         child: _isLoading 
-          ? const SizedBox(
+          ? SizedBox(
               height: 20, 
               width: 20, 
-              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
+              child: CircularProgressIndicator(
+                color: jauneAllergo, 
+                strokeWidth: 2,
+              ),
             )
           : Text(
               text, 
               style: GoogleFonts.poppins(
                 fontWeight: FontWeight.bold, 
-                color: Colors.white,
+                color: jauneAllergo,
                 letterSpacing: 1.1,
-              )
+              ),
             ),
+      ),
+    );
+  }
+
+  void _showSnackBar(String message, Color bgColor) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: GoogleFonts.poppins(
+            color: bgColor == jauneAllergo ? Colors.black : Colors.white,
+          ),
+        ),
+        backgroundColor: bgColor,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
 
   void _verify() async {
     if (_currentCode.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Veuillez entrer le code complet"),
-          backgroundColor: const Color(0xFFFFC107),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _showSnackBar("❌ Veuillez entrer le code complet", jauneAllergo);
       return;
     }
 
@@ -288,33 +386,37 @@ class _VerifierCodeReinitialisationScreenState extends State<VerifierCodeReiniti
       setState(() => _isLoading = false);
 
       if (resultat != null && resultat['succes'] == true) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => NouveauMotDePasseScreen(
-              email: widget.email,
-              codeOTP: _currentCode,
-            ),
-          ),
-        );
+        _showSnackBar("✅ Code valide !", vertAllergo);
+        
+        Future.delayed(const Duration(milliseconds: 500), () {
+          if (mounted) {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => NouveauMotDePasseScreen(
+                  email: widget.email,
+                  codeOTP: _currentCode,
+                ),
+              ),
+            );
+          }
+        });
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(resultat?['message'] ?? "Code incorrect"),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
+        _showSnackBar(
+          resultat?['message'] ?? "❌ Code incorrect", 
+          Colors.redAccent,
         );
+        
+        // Effacer les champs en cas d'erreur
+        for (var controller in _codeControllers) {
+          controller.clear();
+        }
+        _focusNodes[0].requestFocus();
       }
     } catch (e) {
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text("Erreur de connexion au serveur"),
-          backgroundColor: Colors.red,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+      _showSnackBar("❌ Erreur de connexion au serveur", Colors.redAccent);
+      debugPrint("❌ Erreur vérification code: $e");
     }
   }
 }
