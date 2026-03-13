@@ -45,7 +45,7 @@ class _CreerConseilScreenState extends State<CreerConseilScreen> {
 
     try {
       // Configuration de la requête vers votre route spécifique
-  var uri = Uri.parse('http://192.168.29.1:8000/api/posts/conseils/publier');
+  var uri = Uri.parse('http://192.168.100.7:8000/api/posts/conseils/publier');
       var request = http.MultipartRequest('POST', uri);
 
       // Ajout des champs texte (doivent correspondre aux noms dans le controller Node)

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 class ProductService {
-  final String url = "http://localhost:5000/api/products/add";
+  final String url = "http://172.16.13.146:8000/api/products/add";
 
   Future<bool> uploadProduct(String nom, String desc, List<String> cats, String storeId) async {
     try {

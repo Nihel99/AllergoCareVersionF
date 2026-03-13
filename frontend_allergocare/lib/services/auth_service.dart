@@ -7,7 +7,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
-  final String baseUrl = "http://localhost:8000/api/auth";
+ final String baseUrl = "http://172.16.13.146:8000/api/auth";
 
   // --- SAUVEGARDER LE TOKEN ---
   Future<void> _saveToken(String token) async {

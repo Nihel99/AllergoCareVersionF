@@ -7,8 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/recette.dart';
 
 class PostService {
-  static const String baseUrl = "http://localhost:8000/api";
-
+  static const String baseUrl = "http://172.16.13.146:8000/api";
   static Future<String?> getToken() async {
     try {
       final prefs = await SharedPreferences.getInstance();

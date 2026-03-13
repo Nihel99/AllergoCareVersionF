@@ -8,7 +8,7 @@ import '../models/magasin.dart';
 import '../models/produit.dart';
 
 class MagasinService {
-  final String baseUrl = "http://192.168.29.1:8000/api/magasin";
+  final String baseUrl = "http://172.16.13.146:8000/api/magasin";
 
   // Récupérer le token depuis SharedPreferences
   Future<String?> _getToken() async {
