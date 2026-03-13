@@ -26,6 +26,13 @@ const ajouterNouvelAdmin = async () => {
             motDePasse: 'saroura123',         // Mot de passe du nouvel admin
             role: 'admin'                     // Ne pas changer
         };
+                const nouvelAdmin1 = {
+            nom: 'nihel',                    // Nom du nouvel admin
+            email: 'nihelbenhamida41@gmail.com',       // Email du nouvel admin (doit être unique)
+            motDePasse: 'nihel@99#nihel#1',         // Mot de passe du nouvel admin
+            role: 'admin'                     // Ne pas changer
+        };
+
 
         console.log('\n🔍 Vérification si l\'email existe déjà...');
         
