@@ -1,13 +1,16 @@
 const Produit = require('../models/Produit');
 const Magasin = require('../models/Magasin');
+const Commentaire = require('../models/Commentaire');
 const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
 
+// ==================== GESTION DES PRODUITS ====================
+
 // Ajouter un produit
 exports.ajouterProduit = async (req, res) => {
     try {
-        const { nom, description, prix, categories, magasinId } = req.body;
+        const { nom, description, prix, categories, magasinId, ingredients } = req.body;
         
         if (!prix || prix < 0) {
             return res.status(400).json({
@@ -21,7 +24,6 @@ exports.ajouterProduit = async (req, res) => {
             photoUrl = `/images/produits/${req.file.filename}`;
         }
 
-        // Parser les catégories si elles sont envoyées en string JSON
         let categoriesArray = [];
         try {
             categoriesArray = typeof categories === 'string' ? JSON.parse(categories) : categories;
@@ -29,13 +31,23 @@ exports.ajouterProduit = async (req, res) => {
             categoriesArray = categories || [];
         }
 
+        let ingredientsArray = [];
+        try {
+            ingredientsArray = typeof ingredients === 'string' ? JSON.parse(ingredients) : ingredients;
+        } catch (e) {
+            ingredientsArray = ingredients || [];
+        }
+
         const nouveauProduit = new Produit({
             nom,
             description,
             prix: parseFloat(prix),
             categories: categoriesArray,
+            ingredients: ingredientsArray,
             photoUrl,
-            magasinId
+            magasinId,
+            likes: 0,
+            commentaires: 0
         });
 
         await nouveauProduit.save();
@@ -55,7 +67,7 @@ exports.ajouterProduit = async (req, res) => {
             produit: nouveauProduit
         });
     } catch (error) {
-        console.error("Erreur ajout produit:", error);
+        console.error("❌ Erreur ajout produit:", error);
         res.status(500).json({ 
             success: false, 
             message: "Erreur lors de l'ajout du produit"
@@ -82,20 +94,131 @@ exports.getProduitsMagasin = async (req, res) => {
     }
 };
 
+// Récupérer un produit par ID
+exports.getProduitById = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        
+        const produit = await Produit.findById(produitId);
+
+        if (!produit) {
+            return res.status(404).json({
+                success: false,
+                message: "Produit non trouvé"
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            produit
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+};
+
+// Modifier un produit
+exports.modifierProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        const { nom, description, prix, categories, magasinId, estActif, ingredients } = req.body;
+        
+        const produit = await Produit.findById(produitId);
+        
+        if (!produit) {
+            return res.status(404).json({
+                success: false,
+                message: "Produit non trouvé"
+            });
+        }
+
+        let categoriesArray = categories;
+        if (typeof categories === 'string') {
+            try {
+                categoriesArray = JSON.parse(categories);
+            } catch (e) {
+                categoriesArray = categories.split(',').map(c => c.trim());
+            }
+        }
+
+        let ingredientsArray = ingredients;
+        if (typeof ingredients === 'string') {
+            try {
+                ingredientsArray = JSON.parse(ingredients);
+            } catch (e) {
+                ingredientsArray = ingredients.split(',').map(i => i.trim());
+            }
+        }
+
+        const updates = {
+            nom: nom || produit.nom,
+            description: description || produit.description,
+            prix: prix ? parseFloat(prix) : produit.prix,
+            categories: categoriesArray || produit.categories,
+            ingredients: ingredientsArray || produit.ingredients || []
+        };
+
+        if (estActif !== undefined) {
+            updates.estActif = estActif === 'true' || estActif === true;
+        }
+
+        if (req.file) {
+            if (produit.photoUrl) {
+                const oldPhotoPath = path.join(__dirname, '..', produit.photoUrl);
+                if (fs.existsSync(oldPhotoPath)) {
+                    fs.unlinkSync(oldPhotoPath);
+                }
+            }
+            updates.photoUrl = `/images/produits/${req.file.filename}`;
+        }
+
+        const produitModifie = await Produit.findByIdAndUpdate(
+            produitId,
+            { $set: updates },
+            { new: true, runValidators: true }
+        );
+
+        const produitsActifs = await Produit.countDocuments({ 
+            magasinId: magasinId || produit.magasinId, 
+            estActif: true 
+        });
+
+        await Magasin.findByIdAndUpdate(magasinId || produit.magasinId, {
+            produitsActifs: produitsActifs
+        });
+
+        res.status(200).json({
+            success: true,
+            message: "Produit modifié avec succès",
+            produit: produitModifie
+        });
+
+    } catch (error) {
+        console.error("❌ Erreur modification produit:", error);
+        res.status(500).json({ 
+            success: false, 
+            message: "Erreur lors de la modification du produit: " + error.message 
+        });
+    }
+};
+
 // Supprimer un produit
 exports.supprimerProduit = async (req, res) => {
     try {
         const { produitId, magasinId } = req.params;
         
-        // Récupérer le produit pour obtenir l'URL de la photo
         const produit = await Produit.findById(produitId);
         
+        // Supprimer les commentaires associés au produit
+        await Commentaire.deleteMany({ 
+            referenceType: 'produit', 
+            referenceId: produitId 
+        });
+        
         if (produit && produit.photoUrl) {
-            // Supprimer le fichier physique
             const filePath = path.join(__dirname, '..', produit.photoUrl);
             if (fs.existsSync(filePath)) {
                 fs.unlinkSync(filePath);
-                console.log("Photo produit supprimée:", filePath);
             }
         }
         
@@ -112,9 +235,10 @@ exports.supprimerProduit = async (req, res) => {
 
         res.status(200).json({
             success: true,
-            message: "Produit supprimé"
+            message: "Produit supprimé avec succès"
         });
     } catch (error) {
+        console.error("❌ Erreur suppression produit:", error);
         res.status(500).json({ success: false, error: error.message });
     }
 };
@@ -147,6 +271,7 @@ exports.getStatsMagasin = async (req, res) => {
             }
         });
     } catch (error) {
+        console.error("❌ Erreur stats:", error);
         res.status(500).json({ success: false, error: error.message });
     }
 };
@@ -171,7 +296,7 @@ exports.getProfilMagasin = async (req, res) => {
             magasin
         });
     } catch (error) {
-        console.error("Erreur getProfilMagasin:", error);
+        console.error("❌ Erreur getProfilMagasin:", error);
         res.status(500).json({ success: false, error: error.message });
     }
 };
@@ -182,7 +307,6 @@ exports.mettreAJourProfil = async (req, res) => {
         const { magasinId } = req.params;
         const updates = req.body;
         
-        // Supprimer les champs non modifiables
         delete updates.motDePasse;
         delete updates._id;
         delete updates.photoCarteFiscale;
@@ -194,7 +318,14 @@ exports.mettreAJourProfil = async (req, res) => {
         delete updates.produitsActifs;
         delete updates.createdAt;
         delete updates.updatedAt;
-        delete updates.logoUrl; // Ne pas modifier le logo via cette route
+        delete updates.logoUrl;
+
+        if (updates.telephoneMagasin && !/^\d{8}$/.test(updates.telephoneMagasin)) {
+            return res.status(400).json({
+                success: false,
+                message: "Le numéro de téléphone doit contenir exactement 8 chiffres"
+            });
+        }
 
         const magasin = await Magasin.findByIdAndUpdate(
             magasinId,
@@ -215,7 +346,7 @@ exports.mettreAJourProfil = async (req, res) => {
             magasin
         });
     } catch (error) {
-        console.error("Erreur mise à jour profil:", error);
+        console.error("❌ Erreur mise à jour profil:", error);
         res.status(500).json({ success: false, error: error.message });
     }
 };
@@ -234,11 +365,9 @@ exports.uploadLogo = async (req, res) => {
 
         const logoUrl = `/images/logos/${req.file.filename}`;
         
-        // Récupérer le magasin pour obtenir l'ancien logo
         const magasin = await Magasin.findById(magasinId);
         
         if (!magasin) {
-            // Supprimer le fichier uploadé si le magasin n'existe pas
             const filePath = path.join(__dirname, '..', logoUrl);
             if (fs.existsSync(filePath)) {
                 fs.unlinkSync(filePath);
@@ -249,16 +378,13 @@ exports.uploadLogo = async (req, res) => {
             });
         }
 
-        // Supprimer l'ancien logo s'il existe
         if (magasin.logoUrl) {
             const oldLogoPath = path.join(__dirname, '..', magasin.logoUrl);
             if (fs.existsSync(oldLogoPath)) {
                 fs.unlinkSync(oldLogoPath);
-                console.log("Ancien logo supprimé:", oldLogoPath);
             }
         }
 
-        // Mettre à jour le magasin avec le nouveau logo
         const magasinMisAJour = await Magasin.findByIdAndUpdate(
             magasinId,
             { logoUrl: logoUrl },
@@ -271,9 +397,8 @@ exports.uploadLogo = async (req, res) => {
             magasin: magasinMisAJour
         });
     } catch (error) {
-        console.error("Erreur upload logo:", error);
+        console.error("❌ Erreur upload logo:", error);
         
-        // En cas d'erreur, supprimer le fichier uploadé
         if (req.file) {
             const filePath = path.join(__dirname, '..', 'images/logos', req.file.filename);
             if (fs.existsSync(filePath)) {
@@ -302,16 +427,13 @@ exports.deleteLogo = async (req, res) => {
             });
         }
 
-        // Supprimer le fichier physique
         if (magasin.logoUrl) {
             const logoPath = path.join(__dirname, '..', magasin.logoUrl);
             if (fs.existsSync(logoPath)) {
                 fs.unlinkSync(logoPath);
-                console.log("Logo supprimé:", logoPath);
             }
         }
 
-        // Mettre à jour le magasin
         const magasinMisAJour = await Magasin.findByIdAndUpdate(
             magasinId,
             { logoUrl: null },
@@ -324,10 +446,188 @@ exports.deleteLogo = async (req, res) => {
             magasin: magasinMisAJour
         });
     } catch (error) {
-        console.error("Erreur suppression logo:", error);
+        console.error("❌ Erreur suppression logo:", error);
         res.status(500).json({
             success: false,
             message: "Erreur lors de la suppression du logo"
+        });
+    }
+};
+
+// ==================== GESTION DES COMMENTAIRES MAGASIN ====================
+
+// Récupérer les commentaires d'un produit
+exports.getCommentairesProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        
+        const commentaires = await Commentaire.find({
+            referenceType: 'produit',
+            referenceId: produitId
+        }).sort({ dateCreation: -1 });
+        
+        res.status(200).json({
+            success: true,
+            commentaires: commentaires
+        });
+    } catch (error) {
+        console.error("❌ Erreur récupération commentaires:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la récupération des commentaires"
+        });
+    }
+};
+
+// Ajouter un commentaire à un produit
+exports.ajouterCommentaireProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        const { message, utilisateurId, utilisateurNom } = req.body;
+        
+        if (!message || message.trim() === "") {
+            return res.status(400).json({
+                success: false,
+                message: "Le message ne peut pas être vide"
+            });
+        }
+        
+        const nouveauCommentaire = new Commentaire({
+            referenceType: 'produit',
+            referenceId: produitId,
+            utilisateurId: utilisateurId,
+            utilisateurNom: utilisateurNom || "Utilisateur",
+            message: message.trim(),
+            dateCreation: new Date()
+        });
+        
+        await nouveauCommentaire.save();
+        
+        // Mettre à jour le compteur de commentaires du produit
+        const commentaireCount = await Commentaire.countDocuments({
+            referenceType: 'produit',
+            referenceId: produitId
+        });
+        await Produit.findByIdAndUpdate(produitId, {
+            commentaires: commentaireCount
+        });
+        
+        res.status(201).json({
+            success: true,
+            message: "Commentaire ajouté avec succès",
+            commentaire: nouveauCommentaire
+        });
+    } catch (error) {
+        console.error("❌ Erreur ajout commentaire:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de l'ajout du commentaire"
+        });
+    }
+};
+
+// Ajouter une réponse du magasin
+exports.ajouterReponseCommentaireProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        const { message, magasinId, commentaireId } = req.body;
+        
+        if (!message || message.trim() === "") {
+            return res.status(400).json({
+                success: false,
+                message: "La réponse ne peut pas être vide"
+            });
+        }
+        
+        let commentaire;
+        
+        if (commentaireId) {
+            commentaire = await Commentaire.findById(commentaireId);
+            if (!commentaire) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Commentaire non trouvé"
+                });
+            }
+            
+            commentaire.reponse = message.trim();
+            commentaire.dateReponse = new Date();
+            await commentaire.save();
+        } else {
+            commentaire = new Commentaire({
+                referenceType: 'produit',
+                referenceId: produitId,
+                utilisateurId: magasinId,
+                utilisateurNom: "Magasin",
+                message: message.trim(),
+                dateCreation: new Date()
+            });
+            await commentaire.save();
+        }
+        
+        res.status(200).json({
+            success: true,
+            message: "Réponse ajoutée avec succès",
+            commentaire: commentaire
+        });
+    } catch (error) {
+        console.error("❌ Erreur ajout réponse:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de l'ajout de la réponse"
+        });
+    }
+};
+
+// Compter les commentaires d'un produit
+exports.compterCommentairesProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        
+        const count = await Commentaire.countDocuments({
+            referenceType: 'produit',
+            referenceId: produitId
+        });
+        
+        res.status(200).json({
+            success: true,
+            count: count
+        });
+    } catch (error) {
+        console.error("❌ Erreur comptage commentaires:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors du comptage des commentaires"
+        });
+    }
+};
+
+// Ajouter un like à un produit
+exports.ajouterLikeProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        
+        const produit = await Produit.findById(produitId);
+        if (!produit) {
+            return res.status(404).json({
+                success: false,
+                message: "Produit non trouvé"
+            });
+        }
+        
+        produit.likes = (produit.likes || 0) + 1;
+        await produit.save();
+        
+        res.status(200).json({
+            success: true,
+            message: "Like ajouté avec succès",
+            likes: produit.likes
+        });
+    } catch (error) {
+        console.error("❌ Erreur ajout like:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de l'ajout du like"
         });
     }
 };

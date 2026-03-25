@@ -15,6 +15,9 @@ class EnAttenteApprobationScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Définition de la couleur bleuAllergo
+    const Color bleuAllergo = Color(0xFF50A5D5);
+    
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -33,20 +36,30 @@ class EnAttenteApprobationScreen extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Icône d'horloge
+                // ✅ LOGO CIRCULAIRE AVEC OMBRE LÉGÈRE (remplace l'icône d'horloge)
                 Container(
-                  padding: const EdgeInsets.all(30),
+                  padding: const EdgeInsets.all(5),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFBD85C).withOpacity(0.1),
                     shape: BoxShape.circle,
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: bleuAllergo.withOpacity(0.1), 
+                        blurRadius: 20,
+                        spreadRadius: 5,
+                      )
+                    ],
                   ),
-                  child: const Icon(
-                    Icons.access_time_filled_rounded,
-                    size: 80,
-                    color: Color(0xFFFBD85C),
+                  child: ClipOval(
+                    child: Image.asset(
+                      'assets/logo1.png', 
+                      width: 120, 
+                      height: 120, 
+                      fit: BoxFit.contain,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 40),
+                const SizedBox(height: 30),
 
                 // Titre
                 Text(

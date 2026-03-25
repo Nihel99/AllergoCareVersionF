@@ -5,16 +5,20 @@ const magasinSchema = new mongoose.Schema({
     prenomresponsable: { type: String, required: true },
     email: { type: String, required: true, unique: true },
     motDePasse: { type: String, required: true },
-    nomMagasin: { type: String, required: true }, // Changé de nomBoutique à nomMagasin
-    typeMagasin: {
-        type: String,
+    nomMagasin: { type: String, required: true },
+    adresseMapUrl: { type: String, required: true },
+    telephoneMagasin: { 
+        type: String, 
         required: true,
-        enum: ['Grande surface', 'Magasin bio', 'Pharmacie', 'Boutique bio', 'Health food store']
+        validate: {
+            validator: function(v) {
+                return /^\d{8}$/.test(v);
+            },
+            message: props => `${props.value} n'est pas un numéro valide (8 chiffres requis)`
+        }
     },
+    emailMagasin: { type: String, required: true },
     photoCarteFiscale: { type: String, required: true },
-    adresseMagasin: { type: String, required: true },
-    telephoneMagasin: { type: String, required: true },
-    emailMagasin: { type: String, required: true }, // Nouveau champ email du magasin
     estVerifie: { type: Boolean, default: false },
     estAccepte: { type: Boolean, default: false },
     statut: { 
@@ -23,18 +27,10 @@ const magasinSchema = new mongoose.Schema({
         default: 'en_attente'
     },
     messageRejet: { type: String },
-    
-    // Statistiques
     produitsActifs: { type: Number, default: 0 },
-    
-    // Logo
     logoUrl: { type: String, default: null },
-    
-    // Dates
     dateInscription: { type: Date, default: Date.now },
     dateAcceptation: { type: Date },
-    
-    // OTP
     codeOTP: { type: String },
     expirationOTP: { type: Date }
 }, { timestamps: true });

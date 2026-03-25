@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 class AuthService {
- final String baseUrl = "http://172.16.13.146:8000/api/auth";
+  final String baseUrl = "http://localhost:8000/api/auth";
 
   // --- SAUVEGARDER LE TOKEN ---
   Future<void> _saveToken(String token) async {
@@ -38,7 +39,7 @@ class AuthService {
   }) async {
     try {
       final response = await http.post(
-        Uri.parse('$baseUrl/inscrire/personne-allergique'),
+        Uri.parse('$baseUrl/inscription/personne'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
           "nom": nom,
@@ -74,7 +75,7 @@ class AuthService {
   }) async {
     try {
       final response = await http.post(
-        Uri.parse('$baseUrl/inscrire/medecin'),
+        Uri.parse('$baseUrl/inscription/medecin'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
           "nom": nom,
@@ -108,15 +109,15 @@ class AuthService {
     required String email,
     required String motDePasse,
     required String nomMagasin,
-    required String typeMagasin,
-    required String adresseMagasin,
+    required String adresseMapUrl,
     required String telephoneMagasin,
+    String? emailMagasin,
     required File photoCarteFiscale,
   }) async {
     try {
       var request = http.MultipartRequest(
         'POST',
-        Uri.parse('$baseUrl/inscrire/magasin'),
+        Uri.parse('$baseUrl/inscription/magasin'),
       );
 
       request.fields['nomresponsable'] = nomresponsable;
@@ -124,9 +125,14 @@ class AuthService {
       request.fields['email'] = email;
       request.fields['motDePasse'] = motDePasse;
       request.fields['nomMagasin'] = nomMagasin;
-      request.fields['typeMagasin'] = typeMagasin;
-      request.fields['adresseMagasin'] = adresseMagasin;
+      request.fields['adresseMapUrl'] = adresseMapUrl;
       request.fields['telephoneMagasin'] = telephoneMagasin;
+      
+      if (emailMagasin != null && emailMagasin.isNotEmpty) {
+        request.fields['emailMagasin'] = emailMagasin;
+      } else {
+        request.fields['emailMagasin'] = email;
+      }
 
       request.files.add(
         await http.MultipartFile.fromPath(
@@ -140,6 +146,7 @@ class AuthService {
       final response = await http.Response.fromStream(streamedResponse);
       
       debugPrint("📥 Inscription magasin - Status: ${response.statusCode}");
+      debugPrint("📥 Réponse: ${response.body}");
       
       if (response.statusCode == 201) {
         final result = jsonDecode(response.body);
@@ -165,18 +172,18 @@ class AuthService {
     required String email,
     required String motDePasse,
     required String nomMagasin,
-    required String typeMagasin,
-    required String adresseMagasin,
+    required String adresseMapUrl,
     required String telephoneMagasin,
+    String? emailMagasin,
     required Uint8List imageBytes,
     required String imageName,
   }) async {
     try {
-      debugPrint("📤 URL: $baseUrl/inscrire/magasin");
+      debugPrint("📤 URL: $baseUrl/inscription/magasin");
       
       var request = http.MultipartRequest(
         'POST',
-        Uri.parse('$baseUrl/inscrire/magasin'),
+        Uri.parse('$baseUrl/inscription/magasin'),
       );
 
       request.fields['nomresponsable'] = nomresponsable;
@@ -184,9 +191,14 @@ class AuthService {
       request.fields['email'] = email;
       request.fields['motDePasse'] = motDePasse;
       request.fields['nomMagasin'] = nomMagasin;
-      request.fields['typeMagasin'] = typeMagasin;
-      request.fields['adresseMagasin'] = adresseMagasin;
+      request.fields['adresseMapUrl'] = adresseMapUrl;
       request.fields['telephoneMagasin'] = telephoneMagasin;
+      
+      if (emailMagasin != null && emailMagasin.isNotEmpty) {
+        request.fields['emailMagasin'] = emailMagasin;
+      } else {
+        request.fields['emailMagasin'] = email;
+      }
 
       String contentType = 'image/jpeg';
       if (imageName.toLowerCase().endsWith('.png')) {
@@ -210,6 +222,7 @@ class AuthService {
       final response = await http.Response.fromStream(streamedResponse);
       
       debugPrint("📥 Status code: ${response.statusCode}");
+      debugPrint("📥 Réponse: ${response.body}");
 
       if (response.statusCode == 201) {
         try {
@@ -243,31 +256,39 @@ class AuthService {
       );
 
       debugPrint("📥 Status: ${response.statusCode}");
+      debugPrint("📥 Réponse brute: ${response.body}");
       
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
+        
         if (data['succes'] == true && data['token'] != null) {
           await _saveToken(data['token']);
           
           final prefs = await SharedPreferences.getInstance();
+          String? id;
+          String? nomMagasin;
+          
           if (data['utilisateur'] != null) {
-            await prefs.setString('userId', data['utilisateur']['_id'].toString());
-            await prefs.setString('userEmail', data['utilisateur']['email']);
+            if (data['utilisateur']['id'] != null) {
+              id = data['utilisateur']['id'].toString();
+            } else if (data['utilisateur']['_id'] != null) {
+              id = data['utilisateur']['_id'].toString();
+            }
+            
+            await prefs.setString('userId', id ?? '');
+            await prefs.setString('userEmail', data['utilisateur']['email'] ?? '');
+            
+            nomMagasin = data['utilisateur']['nomMagasin'] ?? 
+                        data['utilisateur']['nomBoutique'] ?? 
+                        'Mon Magasin';
             
             if (data['type'] == 'magasin') {
-              await prefs.setString('magasinId', data['utilisateur']['_id'].toString());
-              
-              String nomMagasin = data['utilisateur']['nomMagasin'] ?? 
-                                 data['utilisateur']['nomBoutique'] ?? 
-                                 'Mon Magasin';
-              await prefs.setString('nomMagasin', nomMagasin);
-              
+              if (id != null && id.isNotEmpty) {
+                await prefs.setString('magasinId', id);
+              }
+              await prefs.setString('nomMagasin', nomMagasin ?? 'Mon Magasin');
               if (data['utilisateur']['logoUrl'] != null) {
                 await prefs.setString('logoUrl', data['utilisateur']['logoUrl']);
-              }
-              
-              if (data['utilisateur']['typeMagasin'] != null) {
-                await prefs.setString('typeMagasin', data['utilisateur']['typeMagasin']);
               }
             }
             
@@ -309,7 +330,7 @@ class AuthService {
     }
   }
 
-  // --- VÉRIFIER CODE DE RÉINITIALISATION ---
+  // ✅ AJOUT : VÉRIFIER CODE DE RÉINITIALISATION
   Future<Map<String, dynamic>?> verifierCodeReinitialisation({
     required String email,
     required String codeOTP,
@@ -327,6 +348,7 @@ class AuthService {
       );
 
       debugPrint("📥 Status: ${response.statusCode}");
+      debugPrint("📥 Réponse: ${response.body}");
       return jsonDecode(response.body);
     } catch (e) {
       debugPrint("❌ Erreur vérification code: $e");
@@ -341,8 +363,6 @@ class AuthService {
     required String nouveauMotDePasse,
   }) async {
     try {
-      debugPrint("📤 Réinitialisation du mot de passe pour: $email");
-      
       final response = await http.post(
         Uri.parse('$baseUrl/reinitialiser-mot-de-passe'),
         headers: {"Content-Type": "application/json"},
@@ -353,7 +373,7 @@ class AuthService {
         }),
       );
 
-      debugPrint("📥 Status: ${response.statusCode}");
+      debugPrint("📥 Réinitialisation - Status: ${response.statusCode}");
       return jsonDecode(response.body);
     } catch (e) {
       debugPrint("❌ Erreur réinitialisation: $e");
@@ -369,7 +389,7 @@ class AuthService {
   }) async {
     try {
       final response = await http.post(
-        Uri.parse('$baseUrl/verifier-otp'),
+        Uri.parse('$baseUrl/verifier-code'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({
           "email": email,
@@ -389,7 +409,7 @@ class AuthService {
   Future<Map<String, dynamic>?> renvoyerOTP(String email, String type) async {
     try {
       final response = await http.post(
-        Uri.parse('$baseUrl/renvoyer-otp'),
+        Uri.parse('$baseUrl/renvoyer-code'),
         headers: {"Content-Type": "application/json"},
         body: jsonEncode({"email": email, "type": type}),
       );
@@ -445,12 +465,6 @@ class AuthService {
     return prefs.getString('logoUrl');
   }
 
-  // --- RÉCUPÉRER LE TYPE DE MAGASIN ---
-  Future<String?> getTypeMagasin() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('typeMagasin');
-  }
-
   // --- RÉCUPÉRER LE TYPE D'UTILISATEUR ---
   Future<String?> getUserType() async {
     final prefs = await SharedPreferences.getInstance();
@@ -476,7 +490,6 @@ class AuthService {
       'magasinId': prefs.getString('magasinId'),
       'nomMagasin': prefs.getString('nomMagasin'),
       'logoUrl': prefs.getString('logoUrl'),
-      'typeMagasin': prefs.getString('typeMagasin'),
       'userEmail': prefs.getString('userEmail'),
     };
   }

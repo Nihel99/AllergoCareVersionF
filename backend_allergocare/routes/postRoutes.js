@@ -1,15 +1,23 @@
 const express = require('express');
 const router = express.Router();
-const postController = require('../controllers/post.controller');
-const { uploadProduit } = require('../middleware/multer-config');
+const postController = require('../controllers/postController');
+const authMiddleware = require('../middleware/authMiddleware');
+const { uploadPublication } = require('../middleware/multer-config');
 
-// Routes Conseils
-router.post('/conseils/publier', uploadProduit.single('image'), postController.publierConseil);
-router.get('/conseils/tous', postController.getTousLesConseils);
-router.get('/conseils/auteur/:email', postController.getConseilsParAuteur);
+// Appliquer l'authentification à toutes les routes
+router.use(authMiddleware);
 
-// Routes Recettes
-router.post('/recettes/publier', uploadProduit.single('image'), postController.publierRecette);
-router.get('/recettes/auteur/:email', postController.getRecettesParAuteur);
+// Routes publications
+router.post('/publier', uploadPublication.single('image'), postController.publierPublication);
+router.get('/', postController.getToutesPublications);
+router.get('/auteur/:email', postController.getPublicationsParAuteur);
+router.put('/:id', uploadPublication.single('image'), postController.modifierPublication);
+router.delete('/:id', postController.supprimerPublication);
+router.post('/:publicationId/like', postController.ajouterLike);
+
+// Routes commentaires
+router.get('/:publicationId/commentaires', postController.getCommentairesPublication);
+router.post('/:publicationId/commentaires', postController.ajouterCommentaire);
+router.post('/commentaires/:commentaireId/reponse', postController.ajouterReponseCommentaire);
 
 module.exports = router;

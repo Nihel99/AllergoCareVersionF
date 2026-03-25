@@ -1,8 +1,9 @@
-const mongoose = require('mongoose');
+const mongoose = require('mongoose'); // ← LIGNE MANQUANTE AJOUTÉE
 
 const produitSchema = new mongoose.Schema({
     nom: { type: String, required: true },
     description: { type: String, required: true },
+    ingredients: [{ type: String }],
     prix: { type: Number, required: true, min: 0 },
     categories: [{ 
         type: String,
@@ -19,5 +20,4 @@ const produitSchema = new mongoose.Schema({
         date: { type: Date, default: Date.now }
     }]
 }, { timestamps: true });
-
 module.exports = mongoose.models.Produit || mongoose.model('Produit', produitSchema);

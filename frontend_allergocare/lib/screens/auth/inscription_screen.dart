@@ -24,7 +24,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   static const Color vertAllergo = Color(0xFF4CAF86);
   static const Color grisClair = Color(0xFFF5F5F5);
 
-  // Controllers
+  // Controllers communs
   final _nomController = TextEditingController();
   final _prenomController = TextEditingController();
   final _emailController = TextEditingController();
@@ -35,9 +35,9 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   final _telephoneCabinetController = TextEditingController();
   
   // Controllers Magasin
-  final _adresseMagasinController = TextEditingController();
-  final _telephoneMagasinController = TextEditingController();
   final _nomMagasinController = TextEditingController();
+  final _adresseMapUrlController = TextEditingController(); // URL Google Maps
+  final _telephoneMagasinController = TextEditingController();
   
   // Fichier pour la carte fiscale
   File? _photoCarteFiscaleFile;
@@ -46,7 +46,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
 
   String _selectedRole = 'personneAllergique';
   String? _selectedSpecialite;
-  String? _selectedTypeMagasin;
   bool _isLoading = false;
   bool _showPassword = false;
 
@@ -59,13 +58,11 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   String? _adresseCabinetError;
   String? _telephoneCabinetError;
   String? _nomMagasinError;
-  String? _typeMagasinError;
-  String? _adresseMagasinError;
+  String? _adresseMapUrlError;
   String? _telephoneMagasinError;
   String? _photoCarteFiscaleError;
 
   final List<String> _specialites = ['Allergologue', 'Nutritionniste'];
-  final List<String> _typesMagasin = ['Grande surface', 'Magasin bio', 'Pharmacie', 'Boutique bio', 'Health food store'];
 
   @override
   void dispose() {
@@ -75,9 +72,9 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     _passwordController.dispose();
     _adresseCabinetController.dispose();
     _telephoneCabinetController.dispose();
-    _adresseMagasinController.dispose();
-    _telephoneMagasinController.dispose();
     _nomMagasinController.dispose();
+    _adresseMapUrlController.dispose();
+    _telephoneMagasinController.dispose();
     super.dispose();
   }
 
@@ -88,14 +85,13 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     _passwordController.clear();
     _adresseCabinetController.clear();
     _telephoneCabinetController.clear();
-    _adresseMagasinController.clear();
-    _telephoneMagasinController.clear();
     _nomMagasinController.clear();
+    _adresseMapUrlController.clear();
+    _telephoneMagasinController.clear();
     _photoCarteFiscaleFile = null;
     _webImageBytes = null;
     _webImageName = null;
     _selectedSpecialite = null;
-    _selectedTypeMagasin = null;
     
     _nomError = null;
     _prenomError = null;
@@ -105,8 +101,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     _adresseCabinetError = null;
     _telephoneCabinetError = null;
     _nomMagasinError = null;
-    _typeMagasinError = null;
-    _adresseMagasinError = null;
+    _adresseMapUrlError = null;
     _telephoneMagasinError = null;
     _photoCarteFiscaleError = null;
   }
@@ -147,19 +142,20 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       _adresseCabinetError = null;
       _telephoneCabinetError = null;
       _nomMagasinError = null;
-      _typeMagasinError = null;
-      _adresseMagasinError = null;
+      _adresseMapUrlError = null;
       _telephoneMagasinError = null;
       _photoCarteFiscaleError = null;
     });
 
     bool isValid = true;
 
+    // Validation nom
     if (_nomController.text.trim().isEmpty) {
       setState(() => _nomError = "Le nom est requis");
       isValid = false;
     }
 
+    // Validation prénom
     if (_prenomController.text.trim().isEmpty) {
       String message = _selectedRole == 'magasin' 
           ? "Le prénom du responsable est requis" 
@@ -168,6 +164,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       isValid = false;
     }
 
+    // Validation email
     final email = _emailController.text.trim();
     if (email.isEmpty) {
       setState(() => _emailError = "L'email est requis");
@@ -177,6 +174,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       isValid = false;
     }
 
+    // Validation mot de passe
     final password = _passwordController.text;
     if (password.isEmpty) {
       setState(() => _passwordError = "Le mot de passe est requis");
@@ -186,42 +184,69 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       isValid = false;
     }
 
+    // Validation médecin
     if (_selectedRole == 'medecin') {
       if (_selectedSpecialite == null) {
         setState(() => _specialiteError = "Sélectionnez une spécialité");
         isValid = false;
       }
-      if (_adresseCabinetController.text.trim().isEmpty) {
+      
+      // ✅ Validation adresse cabinet (lien Google Maps)
+      final adresse = _adresseCabinetController.text.trim();
+      if (adresse.isEmpty) {
         setState(() => _adresseCabinetError = "L'adresse du cabinet est requise");
         isValid = false;
+      } else {
+        final isValidMapLink = adresse.startsWith('https://maps.app.goo.gl/') || 
+                              adresse.startsWith('https://www.google.com/maps/') ||
+                              adresse.startsWith('http://maps.google.com/') ||
+                              adresse.startsWith('https://goo.gl/maps/');
+        
+        if (!isValidMapLink) {
+          setState(() => _adresseCabinetError = "L'adresse doit être un lien de partage Google Maps valide");
+          isValid = false;
+        }
       }
-      if (_telephoneCabinetController.text.trim().isEmpty) {
+      
+      // Validation téléphone (8 chiffres)
+      final telephone = _telephoneCabinetController.text.trim().replaceAll(RegExp(r'\s+'), '');
+      if (telephone.isEmpty) {
         setState(() => _telephoneCabinetError = "Le téléphone est requis");
+        isValid = false;
+      } else if (!RegExp(r'^\d{8}$').hasMatch(telephone)) {
+        setState(() => _telephoneCabinetError = "Le numéro doit contenir exactement 8 chiffres");
         isValid = false;
       }
     }
 
+    // Validation magasin
     if (_selectedRole == 'magasin') {
       if (_nomMagasinController.text.trim().isEmpty) {
         setState(() => _nomMagasinError = "Le nom du magasin est requis");
         isValid = false;
       }
       
-      if (_selectedTypeMagasin == null) {
-        setState(() => _typeMagasinError = "Sélectionnez le type de magasin");
+      // Validation URL Google Maps
+      final adresseMapUrl = _adresseMapUrlController.text.trim();
+      if (adresseMapUrl.isEmpty) {
+        setState(() => _adresseMapUrlError = "L'URL Google Maps est requise");
+        isValid = false;
+      } else if (!adresseMapUrl.startsWith('http')) {
+        setState(() => _adresseMapUrlError = "L'URL doit commencer par http:// ou https://");
         isValid = false;
       }
       
-      if (_adresseMagasinController.text.trim().isEmpty) {
-        setState(() => _adresseMagasinError = "L'adresse du magasin est requise");
-        isValid = false;
-      }
-      
-      if (_telephoneMagasinController.text.trim().isEmpty) {
+      // Validation téléphone (8 chiffres)
+      final telephone = _telephoneMagasinController.text.trim().replaceAll(RegExp(r'\s+'), '');
+      if (telephone.isEmpty) {
         setState(() => _telephoneMagasinError = "Le téléphone est requis");
+        isValid = false;
+      } else if (!RegExp(r'^\d{8}$').hasMatch(telephone)) {
+        setState(() => _telephoneMagasinError = "Le numéro doit contenir exactement 8 chiffres");
         isValid = false;
       }
 
+      // Validation photo carte fiscale
       if (kIsWeb) {
         if (_webImageBytes == null) {
           setState(() => _photoCarteFiscaleError = "La photo de la carte fiscale est requise");
@@ -331,6 +356,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     ),
                     const SizedBox(height: 30),
 
+                    // Champ Nom
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -352,6 +378,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     
                     const SizedBox(height: 15),
                     
+                    // Champ Prénom
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -373,6 +400,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     
                     const SizedBox(height: 15),
                     
+                    // Champ Email
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -395,6 +423,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                     
                     const SizedBox(height: 15),
                     
+                    // Champ Mot de passe
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -410,11 +439,15 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                       ],
                     ),
 
+                    // Champs spécifiques au médecin
                     if (_selectedRole == 'medecin') ..._buildMedecinFields(),
+                    
+                    // Champs spécifiques au magasin
                     if (_selectedRole == 'magasin') ..._buildMagasinFields(),
 
                     const SizedBox(height: 40),
 
+                    // Bouton d'inscription
                     SizedBox(
                       width: double.infinity,
                       height: 55,
@@ -445,13 +478,14 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
   }
 
   Widget _buildField(TextEditingController controller, String label, IconData icon, 
-      {TextInputType? keyboardType}) {
+      {TextInputType? keyboardType, String? hint}) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       style: GoogleFonts.poppins(fontSize: 14),
       decoration: InputDecoration(
         labelText: label,
+        hintText: hint,
         floatingLabelStyle: const TextStyle(color: bleuAllergo, fontWeight: FontWeight.bold),
         prefixIcon: Icon(icon, size: 22),
         prefixIconColor: WidgetStateColor.resolveWith((states) =>
@@ -479,6 +513,9 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
         }
         if (label == "Mot de passe" && _passwordError != null) {
           setState(() => _passwordError = null);
+        }
+        if (label.contains("Téléphone") && _telephoneMagasinError != null) {
+          setState(() => _telephoneMagasinError = null);
         }
       },
     );
@@ -522,6 +559,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     return [
       const SizedBox(height: 15),
       
+      // Spécialité
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -547,10 +585,16 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
+      // ✅ Adresse cabinet avec validation lien Google Maps
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildField(_adresseCabinetController, "Adresse cabinet", Icons.location_on_outlined),
+          _buildField(
+            _adresseCabinetController, 
+            "URL Google Maps", 
+            Icons.map_outlined,
+            hint: ""
+          ),
           if (_adresseCabinetError != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, left: 12),
@@ -559,15 +603,30 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
                 style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
               ),
             ),
+          // Petit texte d'aide
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 12),
+            child: Text(
+              "Partagez votre localisation depuis Google Maps",
+              style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey[600]),
+            ),
+          ),
         ],
       ),
       
       const SizedBox(height: 15),
       
+      // Téléphone cabinet (8 chiffres)
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildField(_telephoneCabinetController, "Téléphone cabinet", Icons.phone_android_rounded, keyboardType: TextInputType.phone),
+          _buildField(
+            _telephoneCabinetController, 
+            "Téléphone", 
+            Icons.phone_android_rounded, 
+            keyboardType: TextInputType.phone,
+            hint: ""
+          ),
           if (_telephoneCabinetError != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, left: 12),
@@ -585,6 +644,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     return [
       const SizedBox(height: 15),
       
+      // Nom du magasin
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -602,23 +662,21 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
+      // URL Google Maps
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildDropdown(
-            "Type de magasin", 
-            _typesMagasin, 
-            _selectedTypeMagasin, 
-            (val) {
-              setState(() => _selectedTypeMagasin = val);
-              if (_typeMagasinError != null) setState(() => _typeMagasinError = null);
-            }
+          _buildField(
+            _adresseMapUrlController, 
+            "URL Google Maps", 
+            Icons.map_outlined,
+            hint: ""
           ),
-          if (_typeMagasinError != null)
+          if (_adresseMapUrlError != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, left: 12),
               child: Text(
-                _typeMagasinError!,
+                _adresseMapUrlError!,
                 style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
               ),
             ),
@@ -627,27 +685,17 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       
       const SizedBox(height: 15),
       
+      // Téléphone magasin (8 chiffres)
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildField(_adresseMagasinController, "Adresse magasin", Icons.map_outlined),
-          if (_adresseMagasinError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 5, left: 12),
-              child: Text(
-                _adresseMagasinError!,
-                style: GoogleFonts.poppins(color: Colors.red, fontSize: 12),
-              ),
-            ),
-        ],
-      ),
-      
-      const SizedBox(height: 15),
-      
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildField(_telephoneMagasinController, "Téléphone magasin", Icons.phone_android_rounded, keyboardType: TextInputType.phone),
+          _buildField(
+            _telephoneMagasinController, 
+            "Téléphone", 
+            Icons.phone_android_rounded, 
+            keyboardType: TextInputType.phone,
+            hint: ""
+          ),
           if (_telephoneMagasinError != null)
             Padding(
               padding: const EdgeInsets.only(top: 5, left: 12),
@@ -661,6 +709,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
 
       const SizedBox(height: 15),
 
+      // Carte fiscale
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -814,23 +863,6 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
     setState(() => _isLoading = true);
     
     try {
-      final testUrl = kIsWeb ? "http://localhost:8000" : "http://10.196.68.15:8000";
-      
-      try {
-        final testResponse = await http.get(Uri.parse(testUrl)).timeout(
-          const Duration(seconds: 5),
-          onTimeout: () => throw Exception("Délai d'attente dépassé"),
-        );
-        
-        if (testResponse.statusCode != 200) {
-          throw Exception("Le serveur a répondu avec le code ${testResponse.statusCode}");
-        }
-      } catch (e) {
-        _showSnackBar("❌ Serveur backend non accessible!", Colors.red);
-        setState(() => _isLoading = false);
-        return;
-      }
-      
       AuthService auth = AuthService();
       bool success = false;
       
@@ -880,8 +912,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
               email: _emailController.text.trim(), 
               motDePasse: _passwordController.text.trim(), 
               nomMagasin: _nomMagasinController.text.trim(),
-              typeMagasin: _selectedTypeMagasin!, 
-              adresseMagasin: _adresseMagasinController.text.trim(), 
+              adresseMapUrl: _adresseMapUrlController.text.trim(),
               telephoneMagasin: _telephoneMagasinController.text.trim(),
               imageBytes: _webImageBytes!,
               imageName: _webImageName ?? 'carte_fiscale.jpg',
@@ -893,8 +924,7 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
               email: _emailController.text.trim(), 
               motDePasse: _passwordController.text.trim(), 
               nomMagasin: _nomMagasinController.text.trim(),
-              typeMagasin: _selectedTypeMagasin!, 
-              adresseMagasin: _adresseMagasinController.text.trim(), 
+              adresseMapUrl: _adresseMapUrlController.text.trim(),
               telephoneMagasin: _telephoneMagasinController.text.trim(),
               photoCarteFiscale: _photoCarteFiscaleFile!,
             );
@@ -920,6 +950,8 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
             setState(() => _emailError = "Cet email est déjà utilisé");
           } else if (errorMessage.contains("photo") || errorMessage.contains("carte")) {
             setState(() => _photoCarteFiscaleError = "Erreur avec la photo de la carte fiscale");
+          } else if (errorMessage.contains("téléphone") || errorMessage.contains("8 chiffres")) {
+            setState(() => _telephoneMagasinError = "Le numéro doit contenir 8 chiffres");
           } else {
             _showSnackBar(errorMessage, Colors.red);
           }

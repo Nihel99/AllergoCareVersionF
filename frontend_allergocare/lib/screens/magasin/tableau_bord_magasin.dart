@@ -5,21 +5,24 @@ import '../../services/magasin_service.dart';
 import '../../services/auth_service.dart';
 import 'ajouter_produit_screen.dart';
 import 'profil_magasin_screen.dart';
+import 'modifier_produit_screen.dart';
 import 'liste_produits_screen.dart';
 import '../../widgets/stats_card.dart';
+import '../../models/produit.dart';
+import '../../models/commentaire.dart';
 
 class TableauBordMagasin extends StatefulWidget {
   final String email;
   final String magasinId;
   final String nomMagasin;
-  final String? initialLogoUrl; // AJOUTÉ : paramètre optionnel pour le logo initial
+  final String? initialLogoUrl;
   
   const TableauBordMagasin({
     super.key, 
     required this.email,
     required this.magasinId,
     required this.nomMagasin,
-    this.initialLogoUrl, // AJOUTÉ
+    this.initialLogoUrl,
   });
 
   @override
@@ -32,19 +35,29 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
   final AuthService _authService = AuthService();
   
   Map<String, dynamic>? _stats;
-  List<dynamic>? _produitsRecents;
+  List<Produit>? _produitsRecents;
+  List<Produit>? _tousLesProduits;
   bool _isLoading = true;
-  String? _logoUrl; // Pour stocker l'URL du logo
+  String? _logoUrl;
+  int _produitsCount = 0;
+  Produit? _meilleurProduit;
 
   @override
   void initState() {
     super.initState();
-    _logoUrl = widget.initialLogoUrl; // Utiliser le logo initial passé en paramètre
+    _logoUrl = widget.initialLogoUrl;
     _chargerDonnees();
-    // Ne charger le logo que s'il n'y a pas d'initialLogoUrl
     if (widget.initialLogoUrl == null) {
       _chargerLogo();
     }
+  }
+
+  bool _estCetteSemaine(DateTime date) {
+    final now = DateTime.now();
+    final debutSemaine = now.subtract(Duration(days: now.weekday - 1));
+    final finSemaine = debutSemaine.add(const Duration(days: 6));
+    return date.isAfter(debutSemaine.subtract(const Duration(days: 1))) && 
+           date.isBefore(finSemaine.add(const Duration(days: 1)));
   }
 
   Future<void> _chargerDonnees() async {
@@ -54,20 +67,32 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
     final produits = await _magasinService.getProduitsMagasin(widget.magasinId);
     
     if (mounted) {
+      final produitsCetteSemaine = produits.where((p) => _estCetteSemaine(p.dateAjout)).toList();
+      
+      Produit? meilleurProduit;
+      if (produits.isNotEmpty) {
+        meilleurProduit = produits.reduce((a, b) => (a.likes ?? 0) > (b.likes ?? 0) ? a : b);
+      }
+      
       setState(() {
         _stats = statsData?['stats'];
-        _produitsRecents = produits.take(3).toList();
+        _produitsCount = produits.length;
+        _tousLesProduits = produits;
+        _produitsRecents = produitsCetteSemaine.take(3).toList();
+        _meilleurProduit = meilleurProduit;
         _isLoading = false;
       });
     }
   }
 
+  Future<void> _rafraichirDonnees() async {
+    await _chargerDonnees();
+  }
+
   Future<void> _chargerLogo() async {
     final magasin = await _magasinService.getProfilMagasin(widget.magasinId);
     if (mounted && magasin != null) {
-      setState(() {
-        _logoUrl = magasin.logoUrl;
-      });
+      setState(() => _logoUrl = magasin.logoUrl);
     }
   }
 
@@ -76,35 +101,20 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text(
-          "Déconnexion",
-          style: GoogleFonts.poppins(fontWeight: FontWeight.bold),
-        ),
-        content: Text(
-          "Êtes-vous sûr de vouloir vous déconnecter ?",
-          style: GoogleFonts.poppins(),
-        ),
+        title: Text("Déconnexion", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+        content: Text("Voulez-vous vraiment vous déconnecter ?", style: GoogleFonts.poppins()),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text(
-              "Annuler",
-              style: GoogleFonts.poppins(color: Colors.grey),
-            ),
+            child: Text("Annuler", style: GoogleFonts.poppins()),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFBD85C),
               foregroundColor: Colors.black87,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
             ),
-            child: Text(
-              "Déconnexion",
-              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-            ),
+            child: Text("Déconnexion", style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -112,599 +122,518 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
 
     if (confirm == true) {
       await _authService.logout();
-      if (mounted) {
-        Navigator.pushNamedAndRemoveUntil(context, '/', (route) => false);
-      }
+      if (mounted) Navigator.pushNamedAndRemoveUntil(context, '/', (route) => false);
     }
   }
 
   void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-    
-    if (index == 1) {
-      _showAlerteSnackbar();
-    } else if (index == 2) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => ProfilMagasinScreen(
-            email: widget.email,
-            magasinId: widget.magasinId,
-          ),
+    setState(() => _selectedIndex = index);
+    if (index == 1) _showAlerteSnackbar();
+    else if (index == 2) _ouvrirProfil();
+  }
+
+  void _ouvrirProfil() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProfilMagasinScreen(
+          email: widget.email,
+          magasinId: widget.magasinId,
+          nomMagasin: widget.nomMagasin,
         ),
-      ).then((logoModifie) {
-        if (logoModifie == true) {
-          // Recharger le logo si modifié
-          _chargerLogo();
-        }
-        if (mounted) {
-          setState(() {
-            _selectedIndex = 0;
-          });
-        }
-      });
-    }
+      ),
+    ).then((logoModifie) {
+      if (logoModifie == true) _chargerLogo();
+      if (mounted) setState(() => _selectedIndex = 0);
+    });
   }
 
   void _showAlerteSnackbar() {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.info_outline, color: Colors.white, size: 18),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                "Page Alertes en cours de développement",
-                style: GoogleFonts.poppins(color: Colors.white, fontSize: 13),
-              ),
-            ),
-          ],
-        ),
+        content: Text("Page Alertes en développement", style: GoogleFonts.poppins()),
         backgroundColor: const Color(0xFF50A5D5),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isMobile = Responsive.isMobile(context);
-    
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: _isLoading 
-        ? const Center(child: CircularProgressIndicator(color: Color(0xFF4CAF86)))
-        : _buildBody(),
-      bottomNavigationBar: _buildBottomNavigationBar(),
-    );
+  void _ouvrirListeProduits() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ListeProduitsScreen(
+          magasinId: widget.magasinId,
+        ),
+      ),
+    ).then((result) {
+      if (result == 'supprime' || result == true) _chargerDonnees();
+    });
   }
 
-  Widget _buildBody() {
-    switch (_selectedIndex) {
-      case 0:
-        return _buildAccueil();
-      case 1:
-        return _buildAlertes();
-      case 2:
-        return _buildProfilPlaceholder();
-      default:
-        return _buildAccueil();
-    }
+  void _modifierProduit(Produit produit) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ModifierProduitScreen(
+          produit: produit,
+          magasinId: widget.magasinId,
+        ),
+      ),
+    ).then((modified) {
+      if (modified == true) _chargerDonnees();
+    });
   }
 
-  Widget _buildAccueil() {
-    final isMobile = Responsive.isMobile(context);
+  // Méthode pour afficher et gérer les commentaires
+  Future<void> _afficherCommentaires(Produit produit) async {
+    // Récupérer les commentaires du produit
+    final commentaires = await _magasinService.getCommentairesProduit(produit.id);
     
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          // HEADER AVEC LOGO
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.fromLTRB(
-              isMobile ? 15 : 20, 
-              isMobile ? 10 : 15, 
-              isMobile ? 15 : 20, 
-              isMobile ? 15 : 18
-            ),
+    if (!mounted) return;
+    
+    final textEditingController = TextEditingController();
+    
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) {
+          return Container(
+            height: MediaQuery.of(context).size.height * 0.8,
             decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)],
-              ),
+              color: Colors.white,
               borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(20),
-                bottomRight: Radius.circular(20),
+                topLeft: Radius.circular(20),
+                topRight: Radius.circular(20),
               ),
             ),
             child: Column(
               children: [
-                // Barre de navigation supérieure
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    // Bouton retour
-                    GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
+                // Handle bar
+                Container(
+                  margin: const EdgeInsets.symmetric(vertical: 8),
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                // Header
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(8),
+                          color: const Color(0xFF4CAF86).withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          color: Colors.white,
-                          size: isMobile ? 16 : 18,
+                        child: Icon(Icons.comment_outlined, color: const Color(0xFF4CAF86), size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "Commentaires",
+                              style: GoogleFonts.poppins(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text(
+                              produit.nom,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: Colors.grey[600],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                // Liste des commentaires
+                Expanded(
+                  child: commentaires.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.chat_bubble_outline, size: 60, color: Colors.grey[300]),
+                              const SizedBox(height: 16),
+                              Text(
+                                "Aucun commentaire",
+                                style: GoogleFonts.poppins(
+                                  fontSize: 14,
+                                  color: Colors.grey[500],
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                "Soyez le premier à commenter",
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  color: Colors.grey[400],
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: commentaires.length,
+                          itemBuilder: (context, index) {
+                            final commentaire = commentaires[index];
+                            return _buildCommentaireCard(commentaire, produit);
+                          },
+                        ),
+                ),
+                // Zone de réponse
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      top: BorderSide(color: Colors.grey[200]!),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.grey[50],
+                            borderRadius: BorderRadius.circular(25),
+                            border: Border.all(color: Colors.grey[200]!),
+                          ),
+                          child: TextField(
+                            controller: textEditingController,
+                            maxLines: null,
+                            style: GoogleFonts.poppins(fontSize: 14),
+                            decoration: InputDecoration(
+                              hintText: "Répondre aux commentaires...",
+                              hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[400]),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Container(
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)],
+                          ),
+                          borderRadius: BorderRadius.circular(25),
+                        ),
+                        child: IconButton(
+                          icon: const Icon(Icons.send_rounded, color: Colors.white),
+                          onPressed: () async {
+                            final message = textEditingController.text.trim();
+                            if (message.isNotEmpty) {
+                              final success = await _magasinService.ajouterReponseCommentaire(
+                                produitId: produit.id,
+                                message: message,
+                                magasinId: widget.magasinId,
+                              );
+                              if (success && mounted) {
+                                textEditingController.clear();
+                                setModalState(() {});
+                                // Rafraîchir les commentaires
+                                final nouveauxCommentaires = await _magasinService.getCommentairesProduit(produit.id);
+                                setModalState(() {
+                                  commentaires.clear();
+                                  commentaires.addAll(nouveauxCommentaires);
+                                });
+                                _chargerDonnees();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text("Réponse ajoutée", style: GoogleFonts.poppins()),
+                                    backgroundColor: const Color(0xFF4CAF86),
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCommentaireCard(Commentaire commentaire, Produit produit) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Commentaire principal
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.grey[50],
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 16,
+                      backgroundColor: const Color(0xFF4CAF86).withOpacity(0.1),
+                      child: Text(
+                        commentaire.utilisateurNom[0].toUpperCase(),
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF4CAF86),
                         ),
                       ),
                     ),
-                    
-                    // Logo et titre
-                    Row(
-                      children: [
-                        // Logo du magasin dans le header
-                        if (_logoUrl != null && _logoUrl!.isNotEmpty)
-                          Container(
-                            width: 30,
-                            height: 30,
-                            margin: const EdgeInsets.only(right: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 2),
-                            ),
-                            child: ClipOval(
-                              child: Image.network(
-                                _logoUrl!,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) {
-                                  return Center(
-                                    child: Text(
-                                      widget.nomMagasin.isNotEmpty 
-                                        ? widget.nomMagasin[0].toUpperCase()
-                                        : "M",
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: const Color(0xFF4CAF86),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            commentaire.utilisateurNom,
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        
-                        Text(
-                          "AllergoCare",
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.bold,
-                            fontSize: Responsive.fontSize(
-                              context: context,
-                              mobile: 16,
-                              tablet: 18,
-                              desktop: 20,
+                          Text(
+                            _formaterDate(commentaire.dateCreation),
+                            style: GoogleFonts.poppins(
+                              fontSize: 10,
+                              color: Colors.grey[500],
                             ),
-                            color: Colors.white,
                           ),
-                        ),
-                      ],
-                    ),
-                    
-                    // Bouton déconnexion
-                    GestureDetector(
-                      onTap: _deconnexion,
-                      child: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.logout_rounded,
-                          color: Colors.white,
-                          size: isMobile ? 16 : 18,
-                        ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                
-                const SizedBox(height: 12),
-                
-                // Message de bienvenue
-                Row(
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "Bienvenue !",
-                          style: GoogleFonts.poppins(
-                            color: Colors.white70, 
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.nomMagasin,
-                          style: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontSize: Responsive.fontSize(
-                              context: context,
-                              mobile: 18,
-                              tablet: 20,
-                              desktop: 22,
-                            ),
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                const SizedBox(height: 8),
+                Text(
+                  commentaire.message,
+                  style: GoogleFonts.poppins(fontSize: 13),
                 ),
               ],
             ),
           ),
-
-          // Contenu principal (le reste inchangé)
-          Center(
-            child: Container(
-              constraints: BoxConstraints(maxWidth: Responsive.maxWidth(context)),
-              padding: const EdgeInsets.all(20),
+          
+          // Réponse du magasin (si existe)
+          if (commentaire.reponse != null && commentaire.reponse!.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(left: 40, top: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [const Color(0xFF4CAF86).withOpacity(0.05), const Color(0xFF50A5D5).withOpacity(0.05)],
+                ),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF4CAF86).withOpacity(0.2)),
+              ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Cartes de statistiques
                   Row(
                     children: [
-                      Expanded(
-                        child: StatsCard(
-                          title: "PRODUITS ACTIFS",
-                          value: "${_stats?['produitsActifs'] ?? 0}",
-                          change: "+${_stats?['produitsCetteSemaine'] ?? 0} cette semaine",
-                          icon: Icons.inventory_2_outlined,
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4CAF86),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Icon(Icons.store, color: Colors.white, size: 14),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        "Votre réponse",
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
                           color: const Color(0xFF4CAF86),
                         ),
                       ),
-                      const SizedBox(width: 15),
-                      Expanded(
-                        child: StatsCard(
-                          title: "ÉCONOMIES COMMUNAUTÉ",
-                          value: "${_stats?['economieCommunaute'] ?? '1.2k'}",
-                          change: "${_stats?['croissance'] ?? 0}% croissance",
-                          icon: Icons.people_outline_rounded,
-                          color: const Color(0xFF50A5D5),
-                        ),
-                      ),
                     ],
                   ),
-
-                  const SizedBox(height: 20),
-
-                  // Bouton Ajouter un produit
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => AjouterProduitScreen(
-                              magasinId: widget.magasinId,
-                            )
-                          ),
-                        ).then((_) => _chargerDonnees());
-                      },
-                      icon: const Icon(Icons.add_circle_outline, color: Colors.white),
-                      label: Text(
-                        " Ajouter un nouveau produit",
-                        style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4CAF86),
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        elevation: 2,
-                      ),
-                    ),
+                  const SizedBox(height: 8),
+                  Text(
+                    commentaire.reponse!,
+                    style: GoogleFonts.poppins(fontSize: 12),
                   ),
-
-                  const SizedBox(height: 25),
-
-                  // Section Portée Communautaire
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "Portée Communautaire",
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
-                        ),
+                  if (commentaire.dateReponse != null)
+                    Text(
+                      _formaterDate(commentaire.dateReponse!),
+                      style: GoogleFonts.poppins(
+                        fontSize: 9,
+                        color: Colors.grey[400],
                       ),
-                      TextButton(
-                        onPressed: () {},
-                        style: TextButton.styleFrom(
-                          foregroundColor: const Color(0xFF50A5D5),
-                        ),
-                        child: Text(
-                          "Voir Tout",
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  const SizedBox(height: 15),
-
-                  // Avis récent
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
-                          blurRadius: 15,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                      border: Border.all(color: Colors.grey[100]!),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 20,
-                              backgroundColor: const Color(0xFF50A5D5).withOpacity(0.1),
-                              child: Text(
-                                "S",
-                                style: GoogleFonts.poppins(
-                                  color: const Color(0xFF50A5D5),
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    "Nouvel Avis",
-                                    style: GoogleFonts.poppins(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 15,
-                                      color: const Color(0xFF50A5D5),
-                                    ),
-                                  ),
-                                  Text(
-                                    "Il y a 2 minutes",
-                                    style: GoogleFonts.poppins(
-                                      color: Colors.grey,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Row(
-                              children: List.generate(5, (index) {
-                                return const Icon(
-                                  Icons.star,
-                                  color: Color(0xFFFFC107),
-                                  size: 16,
-                                );
-                              }),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '"Enfin trouvé un magasin local qui propose des granolas sans noix !..."',
-                          style: GoogleFonts.poppins(
-                            fontSize: 14,
-                            color: Colors.grey[800],
-                            fontStyle: FontStyle.italic,
-                            height: 1.4,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Produits récents
-                  if (_produitsRecents != null && _produitsRecents!.isNotEmpty)
-                    Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              "Produits récents",
-                              style: GoogleFonts.poppins(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black87,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ListeProduitsScreen(
-                                      magasinId: widget.magasinId,
-                                    ),
-                                  ),
-                                );
-                              },
-                              style: TextButton.styleFrom(
-                                foregroundColor: const Color(0xFF50A5D5),
-                              ),
-                              child: Text(
-                                "Voir tout",
-                                style: GoogleFonts.poppins(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 15),
-                        ListView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _produitsRecents!.length,
-                          itemBuilder: (context, index) {
-                            final produit = _produitsRecents![index];
-                            return Container(
-                              margin: const EdgeInsets.only(bottom: 12),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(15),
-                                border: Border.all(color: Colors.grey[100]!),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.02),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 60,
-                                    height: 60,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFF5F5F5),
-                                      borderRadius: BorderRadius.circular(12),
-                                      image: produit['photoUrl'] != null 
-                                        ? DecorationImage(
-                                            image: NetworkImage(produit['photoUrl']!),
-                                            fit: BoxFit.cover,
-                                          )
-                                        : null,
-                                    ),
-                                    child: produit['photoUrl'] == null 
-                                      ? const Icon(Icons.image_outlined, color: Colors.grey, size: 30)
-                                      : null,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          produit['nom'] ?? '',
-                                          style: GoogleFonts.poppins(
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 15,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          _formaterDate(DateTime.parse(produit['dateAjout'])),
-                                          style: GoogleFonts.poppins(
-                                            color: Colors.grey,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ],
                     ),
                 ],
               ),
             ),
-          ),
+          
+          // Bouton répondre
+          if (commentaire.reponse == null || commentaire.reponse!.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 40, top: 4),
+              child: TextButton.icon(
+                onPressed: () {
+                  _repondreACommentaire(commentaire, produit);
+                },
+                icon: Icon(Icons.reply, size: 14, color: const Color(0xFF4CAF86)),
+                label: Text(
+                  "Répondre",
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: const Color(0xFF4CAF86),
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildAlertes() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+  Future<void> _repondreACommentaire(Commentaire commentaire, Produit produit) async {
+    final textEditingController = TextEditingController();
+    
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
           children: [
-            Icon(
-              Icons.notifications_none_rounded,
-              size: 80,
-              color: Colors.grey[300],
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFF4CAF86).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.reply, color: Color(0xFF4CAF86), size: 20),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(width: 12),
             Text(
-              "Aucune alerte pour le moment",
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                color: Colors.grey[600],
+              "Répondre à ${commentaire.utilisateurNom}",
+              style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey[50],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Commentaire original :",
+                    style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey[600]),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    commentaire.message,
+                    style: GoogleFonts.poppins(fontSize: 13),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 10),
-            Text(
-              "Les notifications importantes apparaîtront ici",
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                color: Colors.grey[400],
+            const SizedBox(height: 16),
+            TextField(
+              controller: textEditingController,
+              maxLines: 3,
+              style: GoogleFonts.poppins(fontSize: 14),
+              decoration: InputDecoration(
+                hintText: "Votre réponse...",
+                hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[400]),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFF4CAF86)),
+                ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildProfilPlaceholder() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(color: Color(0xFF4CAF86)),
-            const SizedBox(height: 20),
-            Text(
-              "Redirection vers le profil...",
-              style: GoogleFonts.poppins(
-                fontSize: 14,
-                color: Colors.grey[600],
-              ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text("Annuler", style: GoogleFonts.poppins()),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final message = textEditingController.text.trim();
+              if (message.isNotEmpty) {
+                final success = await _magasinService.ajouterReponseCommentaire(
+                  produitId: produit.id,
+                  message: message,
+                  magasinId: widget.magasinId,
+                  commentaireId: commentaire.id,
+                );
+                if (success && mounted) {
+                  Navigator.pop(context);
+                  _chargerDonnees();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text("Réponse ajoutée", style: GoogleFonts.poppins()),
+                      backgroundColor: const Color(0xFF4CAF86),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4CAF86),
+              foregroundColor: Colors.white,
             ),
-          ],
-        ),
+            child: Text("Envoyer", style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+          ),
+        ],
       ),
     );
   }
@@ -712,110 +641,657 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
   String _formaterDate(DateTime date) {
     final now = DateTime.now();
     final difference = now.difference(date);
-
-    if (difference.inDays == 0) {
-      return "Ajouté aujourd'hui";
-    } else if (difference.inDays == 1) {
-      return "Ajouté hier";
+    
+    if (difference.inDays > 365) {
+      return "${(difference.inDays / 365).floor()} an(s)";
+    } else if (difference.inDays > 30) {
+      return "${(difference.inDays / 30).floor()} mois";
+    } else if (difference.inDays > 0) {
+      return "${difference.inDays} jour(s)";
+    } else if (difference.inHours > 0) {
+      return "${difference.inHours} heure(s)";
+    } else if (difference.inMinutes > 0) {
+      return "${difference.inMinutes} minute(s)";
     } else {
-      return "Ajouté il y a ${difference.inDays} jours";
+      return "à l'instant";
     }
   }
 
-  Widget _buildBottomNavigationBar() {
-    final isMobile = Responsive.isMobile(context);
-    
-    return Container(
-      decoration: BoxDecoration(
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.1),
-            blurRadius: 15,
-            offset: const Offset(0, -3),
+  Future<void> _supprimerProduit(Produit produit) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange[700], size: 24),
+            const SizedBox(width: 8),
+            Text("Confirmation", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text("Supprimer « ${produit.nom} » ?", style: GoogleFonts.poppins()),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text("Annuler", style: GoogleFonts.poppins()),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red[700]),
+            child: Text("Supprimer", style: GoogleFonts.poppins(color: Colors.white)),
           ),
         ],
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
+      ),
+    );
+
+    if (confirm == true) {
+      final success = await _magasinService.supprimerProduit(produit.id, widget.magasinId);
+      if (success && mounted) {
+        _chargerDonnees();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 8),
+                Text("Produit supprimé", style: GoogleFonts.poppins()),
+              ],
+            ),
+            backgroundColor: const Color(0xFF4CAF86),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  // Méthode pour afficher la liste des meilleurs produits
+  void _afficherMeilleursProduits() {
+    if (_tousLesProduits == null || _tousLesProduits!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Aucun produit disponible", style: GoogleFonts.poppins()),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final produitsTries = List<Produit>.from(_tousLesProduits!)
+      ..sort((a, b) => (b.likes ?? 0).compareTo(a.likes ?? 0));
+
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          constraints: const BoxConstraints(maxHeight: 500),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.star_rounded, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      "Classement des meilleurs produits",
+                      style: GoogleFonts.poppins(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Divider(color: Colors.grey[200]),
+              const SizedBox(height: 8),
+              
+              Expanded(
+                child: ListView.builder(
+                  itemCount: produitsTries.length,
+                  itemBuilder: (context, index) {
+                    final produit = produitsTries[index];
+                    final likes = produit.likes ?? 0;
+                    final isTop = index == 0;
+                    
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: isTop 
+                          ? const Color(0xFFFBD85C).withOpacity(0.1)
+                          : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isTop 
+                            ? const Color(0xFFFBD85C)
+                            : Colors.grey[200]!,
+                        ),
+                      ),
+                      child: ListTile(
+                        leading: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: isTop ? const Color(0xFFFBD85C) : Colors.grey[100],
+                            shape: BoxShape.circle,
+                          ),
+                          child: Center(
+                            child: isTop
+                              ? const Icon(Icons.star, color: Colors.amber, size: 24)
+                              : Text(
+                                  "${index + 1}",
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.grey[600],
+                                  ),
+                                ),
+                          ),
+                        ),
+                        title: Text(
+                          produit.nom,
+                          style: GoogleFonts.poppins(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          produit.prixFormate,
+                          style: GoogleFonts.poppins(fontSize: 12, color: Colors.grey[600]),
+                        ),
+                        trailing: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF4CAF86).withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.favorite,
+                                size: 14,
+                                color: isTop ? const Color(0xFF4CAF86) : Colors.grey[400],
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                "$likes",
+                                style: GoogleFonts.poppins(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: isTop ? const Color(0xFF4CAF86) : Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        onTap: () {
+                          Navigator.pop(context);
+                          _modifierProduit(produit);
+                        },
+                      ),
+                    );
+                  },
+                ),
+              ),
+              
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.grey[50],
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.info_outline, size: 14, color: Colors.grey[600]),
+                    const SizedBox(width: 4),
+                    Text(
+                      "Cliquez sur un produit pour le modifier",
+                      style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey[600]),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
-        ),
-        child: BottomNavigationBar(
-          currentIndex: _selectedIndex,
-          onTap: _onItemTapped,
-          selectedItemColor: const Color(0xFF4CAF86),
-          unselectedItemColor: Colors.grey[400],
-          selectedLabelStyle: GoogleFonts.poppins(
-            fontSize: isMobile ? 10 : 11,
-            fontWeight: FontWeight.w600,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA),
+      body: _isLoading 
+        ? _buildLoadingIndicator()
+        : RefreshIndicator(
+            onRefresh: _rafraichirDonnees,
+            color: const Color(0xFF4CAF86),
+            child: _buildBody(),
           ),
-          unselectedLabelStyle: GoogleFonts.poppins(
-            fontSize: isMobile ? 10 : 11,
-          ),
-          showUnselectedLabels: true,
-          type: BottomNavigationBarType.fixed,
-          elevation: 0,
-          items: [
-            BottomNavigationBarItem(
-              icon: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: _selectedIndex == 0 
-                    ? const Color(0xFF4CAF86).withOpacity(0.1) 
-                    : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.home_rounded, size: 22),
-              ),
-              label: "ACCUEIL",
+      bottomNavigationBar: _buildBottomNavigationBar(),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AjouterProduitScreen(magasinId: widget.magasinId)),
+        ).then((_) => _chargerDonnees()),
+        icon: const Icon(Icons.add, color: Colors.white),
+        label: Text("Ajouter", style: GoogleFonts.poppins(fontWeight: FontWeight.w600, color: Colors.white)),
+        backgroundColor: const Color(0xFF4CAF86),
+        elevation: 4,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+    );
+  }
+
+  Widget _buildLoadingIndicator() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 50,
+            height: 50,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: const LinearGradient(colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)]),
             ),
-            BottomNavigationBarItem(
-              icon: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: _selectedIndex == 1 
-                    ? const Color(0xFF4CAF86).withOpacity(0.1) 
-                    : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: CircularProgressIndicator(valueColor: AlwaysStoppedAnimation<Color>(Colors.white), strokeWidth: 3),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text("Chargement...", style: GoogleFonts.poppins(color: Colors.grey[600])),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    switch (_selectedIndex) {
+      case 0: return _buildAccueil();
+      case 1: return _buildAlertes();
+      default: return _buildAccueil();
+    }
+  }
+
+  Widget _buildAccueil() {
+    return CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 40, 16, 16),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(20),
+                bottomRight: Radius.circular(20),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 45,
+                  height: 45,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.1),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: _buildLogo(),
                 ),
-                child: Stack(
-                  clipBehavior: Clip.none,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "Bienvenue dans AllergoCare",
+                        style: GoogleFonts.poppins(
+                          fontSize: 14,
+                          color: Colors.white70,
+                        ),
+                      ),
+                      Text(
+                        widget.nomMagasin,
+                        style: GoogleFonts.poppins(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Colors.white,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.2),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.logout_rounded, color: Colors.white, size: 18),
+                  ),
+                  onPressed: _deconnexion,
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverToBoxAdapter(
+            child: Row(
+              children: [
+                Expanded(child: StatsCard(
+                  title: "PRODUITS",
+                  value: "${_stats?['produitsActifs'] ?? 0}",
+                  change: "+${_stats?['produitsCetteSemaine'] ?? 0}",
+                  icon: Icons.inventory_2_outlined,
+                  color: const Color(0xFF4CAF86),
+                )),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _afficherMeilleursProduits,
+                    child: StatsCard(
+                      title: "MEILLEUR PRODUIT",
+                      value: _meilleurProduit != null ? "${(_meilleurProduit?.likes ?? 0)} " : "0",
+                      change: _meilleurProduit != null ? _meilleurProduit!.nom : "Aucun",
+                      icon: Icons.star_rounded,
+                      color: const Color(0xFF50A5D5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
                   children: [
-                    const Icon(Icons.notifications_none_rounded, size: 22),
-                    Positioned(
-                      top: -2,
-                      right: -2,
-                      child: Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
+                    Text(
+                      "Nouveautés de la semaine",
+                      style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF50A5D5).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        "${_produitsRecents?.length ?? 0}",
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          color: const Color(0xFF50A5D5),
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              label: "ALERTES",
-            ),
-            BottomNavigationBarItem(
-              icon: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: _selectedIndex == 2 
-                    ? const Color(0xFF4CAF86).withOpacity(0.1) 
-                    : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
+                TextButton(
+                  onPressed: _ouvrirListeProduits,
+                  child: Text("Voir tout", style: GoogleFonts.poppins(color: const Color(0xFF50A5D5), fontSize: 13)),
                 ),
-                child: const Icon(Icons.person_outline_rounded, size: 22),
-              ),
-              label: "PROFIL",
+              ],
             ),
+          ),
+        ),
+
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: _produitsRecents != null && _produitsRecents!.isNotEmpty
+              ? SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) {
+                      final produit = _produitsRecents![index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _buildProductListItem(produit),
+                      );
+                    },
+                    childCount: _produitsRecents!.length,
+                  ),
+                )
+              : SliverToBoxAdapter(
+                  child: Container(
+                    height: 120,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.inventory_2_outlined, size: 40, color: Colors.grey[300]),
+                          const SizedBox(height: 8),
+                          Text(
+                            "Aucun nouveau produit cette semaine",
+                            style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[500]),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+
+        const SliverPadding(padding: EdgeInsets.only(bottom: 80)),
+      ],
+    );
+  }
+
+  Widget _buildLogo() {
+    if (_logoUrl != null && _logoUrl!.isNotEmpty) {
+      return ClipOval(
+        child: Image.network(
+          _logoUrl!.startsWith('http') ? _logoUrl! : 'http://localhost:8000$_logoUrl',
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Center(
+            child: Text(
+              widget.nomMagasin.isNotEmpty ? widget.nomMagasin[0].toUpperCase() : "M",
+              style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF4CAF86)),
+            ),
+          ),
+        ),
+      );
+    }
+    return Center(
+      child: Text(
+        widget.nomMagasin.isNotEmpty ? widget.nomMagasin[0].toUpperCase() : "M",
+        style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.bold, color: const Color(0xFF4CAF86)),
+      ),
+    );
+  }
+
+  Widget _buildProductListItem(Produit produit) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 4, offset: const Offset(0, 1))],
+      ),
+      child: ListTile(
+        contentPadding: const EdgeInsets.all(8),
+        leading: Container(
+          width: 50,
+          height: 50,
+          decoration: BoxDecoration(
+            color: Colors.grey[100],
+            borderRadius: BorderRadius.circular(8),
+            image: produit.photoUrl != null && produit.photoUrl!.isNotEmpty
+              ? DecorationImage(
+                  image: NetworkImage(
+                    produit.photoUrl!.startsWith('http')
+                        ? produit.photoUrl!
+                        : 'http://localhost:8000${produit.photoUrl}'
+                  ),
+                  fit: BoxFit.cover,
+                )
+              : null,
+          ),
+          child: produit.photoUrl == null || produit.photoUrl!.isEmpty
+            ? const Icon(Icons.image_outlined, color: Colors.grey, size: 24)
+            : null,
+        ),
+        title: Text(
+          produit.nom,
+          style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Row(
+          children: [
+            Text(
+              produit.prixFormate,
+              style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF4CAF86)),
+            ),
+            const Spacer(),
+            Row(
+              children: [
+                Icon(Icons.favorite, size: 11, color: const Color(0xFF4CAF86)),
+                const SizedBox(width: 2),
+                Text(
+                  "${produit.likes ?? 0}",
+                  style: GoogleFonts.poppins(fontSize: 9, color: Colors.grey[600], fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: () => _afficherCommentaires(produit),
+                  child: Row(
+                    children: [
+                      Icon(Icons.comment_outlined, size: 11, color: const Color(0xFF50A5D5)),
+                      const SizedBox(width: 2),
+                      Text(
+                        "${produit.commentaires ?? 0}",
+                        style: GoogleFonts.poppins(
+                          fontSize: 9,
+                          color: const Color(0xFF50A5D5),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF50A5D5).withOpacity(0.1),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.edit_outlined, size: 14, color: Color(0xFF50A5D5)),
+                onPressed: () => _modifierProduit(produit),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.red.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.delete_outline, size: 14, color: Colors.red),
+                onPressed: () => _supprimerProduit(produit),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAlertes() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.notifications_none_rounded, size: 80, color: Colors.grey[300]),
+          const SizedBox(height: 16),
+          Text("Aucune alerte", style: GoogleFonts.poppins(fontSize: 16, color: Colors.grey[600])),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomNavigationBar() {
+    return Container(
+      decoration: BoxDecoration(
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, -5))],
+        borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20)),
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20)),
+        child: BottomNavigationBar(
+          currentIndex: _selectedIndex,
+          onTap: _onItemTapped,
+          selectedItemColor: const Color(0xFF4CAF86),
+          unselectedItemColor: Colors.grey[400],
+          type: BottomNavigationBarType.fixed,
+          elevation: 0,
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: "Accueil"),
+            BottomNavigationBarItem(icon: Icon(Icons.notifications_none_rounded), label: "Alertes"),
+            BottomNavigationBarItem(icon: Icon(Icons.person_outline_rounded), label: "Profil"),
           ],
         ),
       ),

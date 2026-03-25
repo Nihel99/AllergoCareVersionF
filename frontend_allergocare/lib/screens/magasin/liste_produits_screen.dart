@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import '../../models/produit.dart';
 import '../../services/magasin_service.dart';
-import 'ajouter_produit_screen.dart';
+import '../../models/produit.dart';
+import 'modifier_produit_screen.dart';  // ✅ Seulement ce qui est nécessaire
+// ❌ NE PAS IMPORTER profil_magasin_screen.dart ici
 
 class ListeProduitsScreen extends StatefulWidget {
   final String magasinId;
-  const ListeProduitsScreen({super.key, required this.magasinId});
+  
+  const ListeProduitsScreen({
+    super.key,
+    required this.magasinId,
+  });
 
   @override
   State<ListeProduitsScreen> createState() => _ListeProduitsScreenState();
@@ -34,31 +39,50 @@ class _ListeProduitsScreenState extends State<ListeProduitsScreen> {
     }
   }
 
-  Future<void> _supprimerProduit(String produitId) async {
+  Future<void> _supprimerProduit(Produit produit) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text("Confirmation", style: GoogleFonts.poppins()),
-        content: Text("Voulez-vous vraiment supprimer ce produit ?", style: GoogleFonts.poppins()),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange[700], size: 24),
+            const SizedBox(width: 8),
+            Text("Confirmation", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text("Supprimer « ${produit.nom} » ?", style: GoogleFonts.poppins()),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: Text("Annuler", style: GoogleFonts.poppins()),
           ),
-          TextButton(
+          ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text("Supprimer", style: GoogleFonts.poppins(color: Colors.red)),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red[700]),
+            child: Text("Supprimer", style: GoogleFonts.poppins(color: Colors.white)),
           ),
         ],
       ),
     );
 
     if (confirm == true) {
-      final success = await _magasinService.supprimerProduit(produitId, widget.magasinId);
+      final success = await _magasinService.supprimerProduit(produit.id, widget.magasinId);
       if (success && mounted) {
-        await _chargerProduits();
+        _chargerProduits();
+        Navigator.pop(context, 'supprime');
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Produit supprimé")),
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white),
+                const SizedBox(width: 8),
+                Text("Produit supprimé", style: GoogleFonts.poppins()),
+              ],
+            ),
+            backgroundColor: const Color(0xFF4CAF86),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
     }
@@ -67,116 +91,259 @@ class _ListeProduitsScreenState extends State<ListeProduitsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: Text(
           "Mes Produits",
-          style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: const Color(0xFF2E7D32),
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.add_circle_outline),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => AjouterProduitScreen(magasinId: widget.magasinId),
-                ),
-              ).then((_) => _chargerProduits());
-            },
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600,
+            color: Colors.white,
           ),
-        ],
+        ),
+        backgroundColor: const Color(0xFF4CAF86),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
+        centerTitle: true,
       ),
       body: _isLoading
-        ? const Center(child: CircularProgressIndicator())
-        : _produits.isEmpty
           ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.inventory_2_outlined, size: 80, color: Colors.grey[300]),
+                  Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)],
+                      ),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: CircularProgressIndicator(
+                        valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                        strokeWidth: 3,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   Text(
-                    "Aucun produit",
-                    style: GoogleFonts.poppins(fontSize: 18, color: Colors.grey),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    "Commencez par ajouter un produit",
-                    style: GoogleFonts.poppins(color: Colors.grey),
+                    "Chargement des produits...",
+                    style: GoogleFonts.poppins(color: Colors.grey[600]),
                   ),
                 ],
               ),
             )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _produits.length,
-              itemBuilder: (context, index) {
-                final produit = _produits[index];
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.all(12),
-                    leading: Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(
-                        color: Colors.grey[100],
-                        borderRadius: BorderRadius.circular(10),
-                        image: produit.photoUrl != null
-                          ? DecorationImage(
-                              image: NetworkImage(produit.photoUrl!),
-                              fit: BoxFit.cover,
-                            )
-                          : null,
-                      ),
-                      child: produit.photoUrl == null
-                        ? const Icon(Icons.image_outlined, color: Colors.grey)
-                        : null,
-                    ),
-                    title: Text(
-                      produit.nom,
-                      style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+          : _produits.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const SizedBox(height: 4),
-                        Text(
-                          produit.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(fontSize: 12, color: Colors.grey[600]),
+                        Container(
+                          width: 140,
+                          height: 140,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF4CAF86).withOpacity(0.3),
+                                blurRadius: 25,
+                                spreadRadius: 5,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
+                            border: Border.all(
+                              color: const Color(0xFF4CAF86).withOpacity(0.2),
+                              width: 2,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.inventory_2_outlined,
+                            size: 70,
+                            color: Color(0xFF4CAF86),
+                          ),
                         ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 4,
-                          children: produit.categories.map((cat) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF4CAF86).withOpacity(0.1),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                cat,
-                                style: GoogleFonts.poppins(fontSize: 10, color: const Color(0xFF4CAF86)),
-                              ),
-                            );
-                          }).toList(),
+                        const SizedBox(height: 28),
+                        Text(
+                          "Aucun produit",
+                          style: GoogleFonts.poppins(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.grey[800],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          "Commencez par ajouter un produit",
+                          style: GoogleFonts.poppins(
+                            fontSize: 15,
+                            color: Colors.grey[600],
+                          ),
+                          textAlign: TextAlign.center,
                         ),
                       ],
                     ),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline, color: Colors.red),
-                      onPressed: () => _supprimerProduit(produit.id),
-                    ),
                   ),
-                );
-              },
-            ),
+                )
+              : RefreshIndicator(
+                  onRefresh: _chargerProduits,
+                  color: const Color(0xFF4CAF86),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _produits.length,
+                    itemBuilder: (context, index) {
+                      final produit = _produits[index];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 2,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.all(12),
+                          leading: Container(
+                            width: 60,
+                            height: 60,
+                            decoration: BoxDecoration(
+                              color: Colors.grey[100],
+                              borderRadius: BorderRadius.circular(8),
+                              image: produit.photoUrl != null && produit.photoUrl!.isNotEmpty
+                                  ? DecorationImage(
+                                      image: NetworkImage(
+                                        produit.photoUrl!.startsWith('http')
+                                            ? produit.photoUrl!
+                                            : 'http://localhost:8000${produit.photoUrl}',
+                                      ),
+                                      fit: BoxFit.cover,
+                                    )
+                                  : null,
+                            ),
+                            child: produit.photoUrl == null || produit.photoUrl!.isEmpty
+                                ? const Icon(Icons.image_outlined, color: Colors.grey, size: 30)
+                                : null,
+                          ),
+                          title: Text(
+                            produit.nom,
+                            style: GoogleFonts.poppins(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 4),
+                              Text(
+                                produit.description,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 13,
+                                  color: Colors.grey[600],
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF4CAF86).withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      produit.prixFormate,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF4CAF86),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  if (produit.categories.isNotEmpty)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF50A5D5).withOpacity(0.1),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Text(
+                                        produit.categories.first,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 11,
+                                          color: const Color(0xFF50A5D5),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF50A5D5).withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: IconButton(
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                    color: Color(0xFF50A5D5),
+                                  ),
+                                  onPressed: () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => ModifierProduitScreen(
+                                          produit: produit,
+                                          magasinId: widget.magasinId,
+                                        ),
+                                      ),
+                                    ).then((modified) {
+                                      if (modified == true) _chargerProduits();
+                                    });
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.red.withOpacity(0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: IconButton(
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: Colors.red,
+                                  ),
+                                  onPressed: () => _supprimerProduit(produit),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
     );
   }
 }

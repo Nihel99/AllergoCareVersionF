@@ -29,7 +29,8 @@ app.use('/uploads', express.static('uploads'));
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/magasin', require('./routes/magasinRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
-app.use('/api/posts', require('./routes/postRoutes')); // Ajouté
+app.use('/api/posts', require('./routes/postRoutes'));
+app.use('/api/medecin', require('./routes/medecinRoutes')); // ✅ AJOUT : routes pour les médecins
 
 // Route de test
 app.get('/', (req, res) => {

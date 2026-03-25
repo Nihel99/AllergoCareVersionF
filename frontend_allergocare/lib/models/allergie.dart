@@ -10,18 +10,15 @@ class Allergie {
   });
 
   static const List<Allergie> allergiesListe = [
-    Allergie(nom: "Arachides", icone: "🥜", categorie: "Fruits à coque"),
-    Allergie(nom: "Lait", icone: "🥛", categorie: "Produits laitiers"),
-    Allergie(nom: "Gluten", icone: "🌾", categorie: "Céréales"),
-    Allergie(nom: "Œufs", icone: "🥚", categorie: "Œufs"),
-    Allergie(nom: "Fruits de mer", icone: "🦐", categorie: "Fruits de mer"),
-    Allergie(nom: "Soja", icone: "🫘", categorie: "Légumineuses"),
-    Allergie(nom: "Noix", icone: "🌰", categorie: "Fruits à coque"),
-    Allergie(nom: "Poisson", icone: "🐟", categorie: "Poissons"),
-    Allergie(nom: "Sésame", icone: "🌱", categorie: "Graines"),
-    Allergie(nom: "Moutarde", icone: "🫙", categorie: "Condiments"),
-    Allergie(nom: "Céleri", icone: "🥬", categorie: "Légumes"),
+    Allergie(nom: 'Gluten', icone: '🌾', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Lactose', icone: '🥛', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Arachides', icone: '🥜', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Fruits à coque', icone: '🥜', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Œufs', icone: '🥚', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Soja', icone: '🌱', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Fruits de mer', icone: '🦐', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Poisson', icone: '🐟', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Sésame', icone: '🌱', categorie: 'Allergies alimentaires'),
+    Allergie(nom: 'Moutarde', icone: '🌿', categorie: 'Allergies alimentaires'),
   ];
-
-  static List<String> get noms => allergiesListe.map((a) => a.nom).toList();
 }

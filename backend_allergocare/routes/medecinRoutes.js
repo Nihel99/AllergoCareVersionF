@@ -1,29 +1,21 @@
 const express = require('express');
 const router = express.Router();
-const Medecin = require('../models/Medecin');
+const medecinController = require('../controllers/medecin.controller');
+const { uploadPhotoProfil } = require('../middleware/multer-config');
+const authMiddleware = require('../middleware/authMiddleware');
 
-// Récupérer tous les médecins (pour l'annuaire)
-router.get('/tous', async (req, res) => {
-    try {
-        const medecins = await Medecin.find({ estVerifie: true })
-            .select('-motDePasse -codeOTP -expirationOTP');
-        res.json(medecins);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
-});
+// Toutes les routes nécessitent une authentification
+router.use(authMiddleware);
 
-// Récupérer les médecins par spécialité
-router.get('/specialite/:specialite', async (req, res) => {
-    try {
-        const medecins = await Medecin.find({ 
-            specialite: req.params.specialite,
-            estVerifie: true
-        }).select('-motDePasse -codeOTP -expirationOTP');
-        res.json(medecins);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
-});
+// Récupérer profil médecin
+router.get('/profil/:email', medecinController.getProfilMedecin);
 
+// Mettre à jour téléphone et adresse
+router.put('/profil/:email', medecinController.mettreAJourProfilMedecin);
+
+// ✅ Upload photo de profil
+router.post('/profil/:email/photo', 
+    uploadPhotoProfil.single('photo'), 
+    medecinController.uploadPhotoProfil
+);
 module.exports = router;

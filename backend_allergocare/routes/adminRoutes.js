@@ -9,7 +9,7 @@ router.post('/mot-de-passe-oublie', adminController.motDePasseOublieAdmin);
 router.post('/verifier-code', adminController.verifierCodeAdmin);
 router.post('/reinitialiser-mot-de-passe', adminController.reinitialiserMotDePasseAdmin);
 
-// Routes PROTÉGÉES
+// Routes PROTÉGÉES (nécessitent authentification)
 router.use(authMiddleware);
 
 router.get('/utilisateurs', adminController.getUtilisateurs);

@@ -1,88 +1,158 @@
 const PersonneAllergique = require('../models/PersonneAllergique');
 const Medecin = require('../models/Medecin');
 const Magasin = require('../models/Magasin');
+const Admin = require('../models/Admin');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const nodemailer = require('nodemailer');
+const fs = require('fs');
+const path = require('path');
+const medecinVerificationService = require('../services/medecinVerificationService');
 
-// Configuration du transporteur Email
+// --- CONFIGURATION EMAIL ---
 const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
+    service: "gmail",
     auth: {
         user: process.env.EMAIL_USER,
         pass: process.env.EMAIL_PASS
     }
 });
 
-// Fonction de validation du format de patente tunisienne
-function validerFormatPatente(numeroPatente) {
-    const regex = /^[0-9]{7}[A-Z]\/[A-Z]\/[A-Z]\/[0-9]{3}$/;
-    
-    if (!regex.test(numeroPatente)) {
-        return { valide: false, message: "Format de patente invalide. Exemple: 1234567X/A/M/001" };
-    }
-    
-    const categorie = numeroPatente.split('/')[1];
-    const categoriesAutorisees = ['A', 'B', 'C', 'D', 'N', 'P', 'Q', 'R'];
-    
-    if (!categoriesAutorisees.includes(categorie)) {
-        return { valide: false, message: "Catégorie de patente non valide" };
-    }
-    
-    return { valide: true, message: "Format valide" };
-}
+// --- FONCTIONS UTILITAIRES ---
+const genererOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
 
-// --- MODIFIER PROFIL MÉDECIN (avec Image) ---
-exports.modifierProfilMedecin = async (req, res) => {
+// ✅ FONCTION DE VALIDATION D'EMAIL (GMAIL + TUNISIENS)
+const validerEmail = (email) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) return false;
+    
+    const domaine = email.split('@')[1];
+    
+    if (domaine === 'gmail.com') return true;
+    
+    const domainesTunisiens = [
+        'topnet.tn', 'planet.tn', 'hexabyte.tn', '3s.tn', 'tunet.tn',
+        'gnet.tn', 'francetelecom.tn', 'orange.tn', 'tunisietelecom.tn',
+        'gmail.tn', 'outlook.tn', 'hotmail.tn', 'yahoo.tn', 'live.tn'
+    ];
+    
+    return domainesTunisiens.includes(domaine);
+};
+
+// ✅ FONCTION D'ENVOI D'EMAIL GÉNÉRIQUE
+const envoyerEmail = async (email, prenom, codeOTP) => {
     try {
-        const { email } = req.params;
-        const { nom, prenom, specialite, adresseCabinet, telephoneCabinet } = req.body;
-
-        // Préparation des données de mise à jour
-        let updateData = { 
-            nom, 
-            prenom, 
-            specialite, 
-            adresseCabinet, 
-            telephoneCabinet 
-        };
-
-        // Si une nouvelle image est téléchargée via Multer
-        if (req.file) {
-            // On génère l'URL complète pour que Flutter puisse l'afficher
-            updateData.imageUrl = `${req.protocol}://${req.get('host')}/images/${req.file.filename}`;
-        }
-
-        // Mise à jour dans la base de données
-        const medecinMisAJour = await Medecin.findOneAndUpdate(
-            { email: email },
-            { $set: updateData },
-            { new: true } // Retourne l'objet modifié
-        );
-
-        if (!medecinMisAJour) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Médecin non trouvé." 
-            });
-        }
-
-        res.status(200).json({
-            succes: true,
-            message: "Profil mis à jour avec succès",
-            utilisateur: medecinMisAJour
+        await transporter.sendMail({
+            from: `AllergoCare <${process.env.EMAIL_USER}>`,
+            to: email,
+            subject: "🔐 Code de vérification AllergoCare",
+            html: `
+            <div style="font-family:Arial;padding:20px;max-width:600px;margin:0 auto;">
+                <div style="background:linear-gradient(135deg,#4CAF86,#50A5D5);padding:30px;text-align:center;border-radius:10px 10px 0 0;">
+                    <h1 style="color:white;margin:0;">AllergoCare</h1>
+                </div>
+                <div style="background:#f9f9f9;padding:30px;border-radius:0 0 10px 10px;">
+                    <h2 style="color:#333;">Bonjour ${prenom}</h2>
+                    <p style="font-size:16px;color:#555;">Votre code de vérification est :</p>
+                    <div style="background:white;padding:20px;text-align:center;border-radius:10px;margin:20px 0;">
+                        <h1 style="font-size:48px;color:#4CAF86;letter-spacing:10px;margin:0;">${codeOTP}</h1>
+                    </div>
+                    <p style="color:#777;">Ce code expire dans 5 minutes.</p>
+                </div>
+            </div>
+            `
         });
-
-    } catch (err) {
-        console.error("Erreur mise à jour profil médecin:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur : " + err.message 
-        });
+        return true;
+    } catch (error) {
+        console.log(`⚠️ Erreur envoi email à ${email}:`, error.message);
+        return false;
     }
+};
+
+// ✅ EMAIL PERSONNALISÉ POUR MÉDECIN AVEC VÉRIFICATION
+const envoyerEmailMedecin = async (email, nom, prenom, codeOTP, verification) => {
+    let sujet = "";
+    let contenuSpecial = "";
+
+    if (verification.existe && verification.emailCorrespond) {
+        sujet = "✅ Inscription pré-validée - AllergoCare";
+        contenuSpecial = `
+            <div style="background: #e8f5e9; border-left: 4px solid #4CAF86; padding: 15px; margin: 20px 0;">
+                <p style="color: #2e7d32; margin: 0;">
+                    ✅ <strong>Félicitations !</strong> Toutes vos informations correspondent exactement à l'annuaire officiel des médecins tunisiens.
+                </p>
+            </div>
+            <p style="color: #555;">Votre compte a été pré-validé. Notre équipe administrative effectuera une dernière vérification rapide avant l'activation définitive.</p>
+        `;
+    } else if (verification.niveau === "partiel") {
+        sujet = "⚠️ Information importante - AllergoCare";
+        contenuSpecial = `
+            <div style="background: #fff3e0; border-left: 4px solid #F9A826; padding: 15px; margin: 20px 0;">
+                <p style="color: #e65100; margin: 0;">
+                    ⚠️ <strong>Attention : Email non correspondant</strong>
+                </p>
+                <p style="color: #e65100; margin: 10px 0 0 0;">
+                    Vos informations existent dans l'annuaire, mais l'email fourni ne correspond pas.
+                </p>
+                <p style="color: #e65100; margin: 10px 0 0 0;">
+                    📧 Email attendu: <strong>${verification.details?.email || 'Non disponible'}</strong>
+                </p>
+            </div>
+            <p style="color: #555;">${verification.suggestion || "Veuillez vérifier votre email ou contacter notre support."}</p>
+        `;
+    } else if (verification.niveau === "email_seul") {
+        sujet = "📋 Inscription en attente - AllergoCare";
+        contenuSpecial = `
+            <div style="background: #ffe0e0; border-left: 4px solid #f44336; padding: 15px; margin: 20px 0;">
+                <p style="color: #c62828; margin: 0;">
+                    ❌ <strong>Email non reconnu</strong>
+                </p>
+                <p style="color: #c62828; margin: 10px 0 0 0;">
+                    Cet email est associé à un autre médecin dans l'annuaire.
+                </p>
+            </div>
+            <p style="color: #555;">${verification.suggestion || "Veuillez contacter notre support."}</p>
+        `;
+    } else {
+        sujet = "📋 Inscription en attente de vérification - AllergoCare";
+        contenuSpecial = `
+            <div style="background: #f5f5f5; border-left: 4px solid #9e9e9e; padding: 15px; margin: 20px 0;">
+                <p style="color: #555; margin: 0;">
+                    📋 <strong>Vérification administrative requise</strong>
+                </p>
+                <p style="color: #555; margin: 10px 0 0 0;">
+                    Vos informations n'ont pas été trouvées dans l'annuaire officiel.
+                </p>
+            </div>
+            <p style="color: #555;">Vous recevrez une notification dès que votre compte sera validé.</p>
+        `;
+    }
+
+    const html = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <div style="background: linear-gradient(135deg, #50A5D5, #4CAF86); padding: 30px; text-align: center;">
+                <h1 style="color: white;">AllergoCare</h1>
+                <p style="color: white;">Plateforme médicale de confiance</p>
+            </div>
+            <div style="background: #f9f9f9; padding: 30px;">
+                <h2>Bonjour Dr. ${nom} ${prenom},</h2>
+                ${contenuSpecial}
+                <div style="background: white; padding: 20px; text-align: center;">
+                    <p>Votre code de vérification :</p>
+                    <h1 style="font-size: 48px; color: #50A5D5;">${codeOTP}</h1>
+                    <p>Ce code expire dans 5 minutes</p>
+                </div>
+                <p style="color: #777; text-align: center;">Cet email est un message automatique.</p>
+            </div>
+        </div>
+    `;
+
+    await transporter.sendMail({
+        from: 'AllergoCare <isramachlouch2004@gmail.com>',
+        to: email,
+        subject: sujet,
+        html: html
+    });
 };
 
 // --- INSCRIPTION PERSONNE ALLERGIQUE ---
@@ -90,63 +160,60 @@ exports.inscrirePersonneAllergique = async (req, res) => {
     try {
         const { nom, prenom, email, motDePasse } = req.body;
         
-        // Vérifier si l'email existe déjà dans l'un des modèles
-        const existeDansPersonne = await PersonneAllergique.findOne({ email });
-        const existeDansMedecin = await Medecin.findOne({ email });
-        const existeDansMagasin = await Magasin.findOne({ email });
-        
-        if (existeDansPersonne || existeDansMedecin || existeDansMagasin) {
+        if (!nom || !prenom || !email || !motDePasse) {
             return res.status(400).json({ 
                 succes: false, 
-                message: "Email déjà utilisé." 
+                message: "❌ Tous les champs sont obligatoires" 
             });
         }
 
-        // Génération OTP 6 chiffres
-        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
-        const motDePasseHash = await bcrypt.hash(motDePasse, 10);
-        
+        if (!validerEmail(email)) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Email invalide. Utilisez Gmail ou un email tunisien (.tn)" 
+            });
+        }
+
+        const existe = await PersonneAllergique.findOne({ email }) ||
+                       await Medecin.findOne({ email }) ||
+                       await Magasin.findOne({ email }) ||
+                       await Admin.findOne({ email });
+
+        if (existe) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Cet email est déjà utilisé" 
+            });
+        }
+
+        const codeOTP = genererOTP();
         const expirationOTP = new Date();
         expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
+        const motDePasseHash = await bcrypt.hash(motDePasse, 10);
+
+        const emailEnvoye = await envoyerEmail(email, prenom, codeOTP);
+        if (!emailEnvoye) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Impossible d'envoyer l'email. Vérifiez votre adresse." 
+            });
+        }
 
         const nouvellePersonne = new PersonneAllergique({
-            nom, 
-            prenom, 
-            email, 
-            motDePasse: motDePasseHash,
-            estVerifie: false,
-            codeOTP,
-            expirationOTP
+            nom, prenom, email, motDePasse: motDePasseHash,
+            estVerifie: false, codeOTP, expirationOTP
         });
 
         await nouvellePersonne.save();
 
-        // Envoi de l'email avec OTP
-        await transporter.sendMail({
-            from: 'AllergoCare <isramachlouch2004@gmail.com>',
-            to: email,
-            subject: 'Vérification de votre compte - Code OTP',
-            html: `
-                <div style="font-family: Arial, sans-serif;">
-                    <h2 style="color: #00C853;">Bienvenue sur AllergoCare !</h2>
-                    <p>Votre code de vérification est :</p>
-                    <h1 style="color: #00C853; font-size: 32px;">${codeOTP}</h1>
-                    <p>Ce code est valable 5 minutes.</p>
-                </div>
-            `
-        });
-
         res.status(201).json({ 
             succes: true, 
-            message: "Inscription réussie. Code de vérification envoyé par email." 
+            message: "✅ Inscription réussie ! Un code de vérification a été envoyé à votre adresse email." 
         });
         
     } catch (err) {
-        console.error("Erreur inscription personne allergique:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur: " + err.message 
-        });
+        console.error("❌ Erreur inscription:", err);
+        res.status(500).json({ succes: false, message: "Erreur serveur" });
     }
 };
 
@@ -155,158 +222,235 @@ exports.inscrireMedecin = async (req, res) => {
     try {
         const { nom, prenom, email, motDePasse, specialite, adresseCabinet, telephoneCabinet } = req.body;
         
-        // Vérifier si l'email existe déjà
-        const existeDansPersonne = await PersonneAllergique.findOne({ email });
-        const existeDansMedecin = await Medecin.findOne({ email });
-        const existeDansMagasin = await Magasin.findOne({ email });
-        
-        if (existeDansPersonne || existeDansMedecin || existeDansMagasin) {
+        if (!nom || !prenom || !email || !motDePasse || !specialite || !adresseCabinet || !telephoneCabinet) {
             return res.status(400).json({ 
                 succes: false, 
-                message: "Email déjà utilisé." 
+                message: "❌ Tous les champs sont obligatoires" 
             });
         }
 
-        // Génération OTP 6 chiffres
-        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
-        const motDePasseHash = await bcrypt.hash(motDePasse, 10);
+        if (!validerEmail(email)) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Email invalide. Utilisez Gmail ou un email tunisien (.tn)" 
+            });
+        }
+
+        if (!/^\d{8}$/.test(telephoneCabinet)) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Le téléphone doit contenir exactement 8 chiffres" 
+            });
+        }
+
+        const isValidMapLink = adresseCabinet.startsWith('https://maps.app.goo.gl/') || 
+                              adresseCabinet.startsWith('https://www.google.com/maps/') ||
+                              adresseCabinet.startsWith('http://maps.google.com/') ||
+                              adresseCabinet.startsWith('https://goo.gl/maps/');
         
+        if (!isValidMapLink) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ L'adresse doit être un lien de partage Google Maps valide" 
+            });
+        }
+
+        const existe = await PersonneAllergique.findOne({ email }) ||
+                       await Medecin.findOne({ email }) ||
+                       await Magasin.findOne({ email }) ||
+                       await Admin.findOne({ email });
+
+        if (existe) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Cet email est déjà utilisé" 
+            });
+        }
+
+        const verification = medecinVerificationService.verifierMedecinComplet(
+            nom, prenom, specialite, email
+        );
+        
+        console.log("📋 Résultat vérification médecin:", verification);
+
+        const verificationResult = {
+            existeDansAnnuaire: verification.existe,
+            niveau: verification.niveau || 'aucun',
+            messageVerification: verification.message,
+            detailsAnnuaire: verification.details || null,
+            emailCorrespond: verification.emailCorrespond || false,
+            suggestion: verification.suggestion || null
+        };
+
+        const codeOTP = genererOTP();
         const expirationOTP = new Date();
         expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
+        const motDePasseHash = await bcrypt.hash(motDePasse, 10);
+
+        await envoyerEmailMedecin(email, nom, prenom, codeOTP, verification);
 
         const nouveauMedecin = new Medecin({
-            nom, 
-            prenom, 
-            email, 
-            motDePasse: motDePasseHash,
-            specialite,
-            adresseCabinet,
-            telephoneCabinet,
+            nom, prenom, email, motDePasse: motDePasseHash,
+            specialite, adresseCabinet, telephoneCabinet,
             estVerifie: false,
-            codeOTP,
-            expirationOTP
+            estAccepte: false,
+            statut: 'en_attente',
+            codeOTP, expirationOTP,
+            verificationAnnuaire: verificationResult
         });
 
         await nouveauMedecin.save();
 
-        await transporter.sendMail({
-            from: 'AllergoCare <nihelbenhamida41@gmail.com>',
-            to: email,
-            subject: 'Vérification de votre compte médecin - Code OTP',
-            html: `
-                <div style="font-family: Arial, sans-serif;">
-                    <h2 style="color: #00C853;">Bienvenue sur AllergoCare !</h2>
-                    <p>Votre code de vérification est :</p>
-                    <h1 style="color: #00C853; font-size: 32px;">${codeOTP}</h1>
-                    <p>Ce code est valable 5 minutes.</p>
-                </div>
-            `
-        });
+        let messageReponse = "";
+        if (verification.existe && verification.emailCorrespond) {
+            messageReponse = "✅ Inscription réussie ! Toutes vos informations correspondent à l'annuaire officiel. En attente d'approbation finale.";
+        } else if (verification.niveau === "partiel") {
+            messageReponse = "⚠️ Inscription réussie mais attention : l'email ne correspond pas à l'annuaire officiel. Un administrateur examinera votre dossier.";
+        } else if (verification.niveau === "email_seul") {
+            messageReponse = "⚠️ Inscription réussie mais cet email est associé à un autre médecin dans l'annuaire. Un administrateur examinera votre dossier.";
+        } else {
+            messageReponse = "📋 Inscription réussie. Votre compte nécessite une vérification administrative avant validation.";
+        }
 
         res.status(201).json({ 
             succes: true, 
-            message: "Inscription médecin réussie. Code de vérification envoyé par email." 
+            message: messageReponse,
+            verification: verificationResult,
+            email: email
         });
         
     } catch (err) {
-        console.error("Erreur inscription médecin:", err);
+        console.error("❌ Erreur inscription médecin:", err);
         res.status(500).json({ 
             succes: false, 
-            message: "Erreur serveur: " + err.message 
+            message: "Erreur serveur" 
         });
     }
 };
 
-// --- INSCRIPTION MAGASIN ---
+// --- INSCRIPTION MAGASIN (CORRIGÉ) ---
 exports.inscrireMagasin = async (req, res) => {
     try {
+        console.log("📦 Corps reçu (req.body):", req.body);
+        console.log("📁 Fichier reçu (req.file):", req.file);
+        
         const { 
-            nomresponsable,
-            prenomresponsable, 
-            email, 
-            motDePasse, 
-            nomBoutique, 
-            typeMagasin, 
-            numeroPatente, 
-            adresseMagasin, 
-            telephoneMagasin 
-        } = req.body;
-
-        // Vérifier si l'email existe déjà
-        const existeDansPersonne = await PersonneAllergique.findOne({ email });
-        const existeDansMedecin = await Medecin.findOne({ email });
-        const existeDansMagasin = await Magasin.findOne({ email });
-        
-        if (existeDansPersonne || existeDansMedecin || existeDansMagasin) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Email déjà utilisé." 
-            });
-        }
-
-        // Vérifier si la patente existe déjà
-        const patenteExistante = await Magasin.findOne({ numeroPatente });
-        if (patenteExistante) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Ce numéro de patente est déjà enregistré." 
-            });
-        }
-        
-        // Valider le format de la patente
-        const validation = validerFormatPatente(numeroPatente);
-        if (!validation.valide) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: validation.message 
-            });
-        }
-
-        // Génération OTP 6 chiffres
-        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
-        const motDePasseHash = await bcrypt.hash(motDePasse, 10);
-        
-        const expirationOTP = new Date();
-        expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
-
-        const nouveauMagasin = new Magasin({
             nomresponsable, 
             prenomresponsable, 
             email, 
+            motDePasse, 
+            nomMagasin, 
+            adresseMapUrl, 
+            telephoneMagasin, 
+            emailMagasin 
+        } = req.body;
+
+        // Vérifier les champs obligatoires
+        if (!nomresponsable || !prenomresponsable || !email || !motDePasse || !nomMagasin || !adresseMapUrl || !telephoneMagasin) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Tous les champs sont obligatoires" 
+            });
+        }
+
+        // Vérifier la photo
+        if (!req.file) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Photo de la carte fiscale requise" 
+            });
+        }
+
+        // Validation email
+        if (!validerEmail(email)) {
+            if (req.file) fs.unlinkSync(req.file.path);
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Email invalide. Utilisez Gmail ou un email tunisien (.tn)" 
+            });
+        }
+
+        // Validation téléphone
+        if (!/^\d{8}$/.test(telephoneMagasin)) {
+            if (req.file) fs.unlinkSync(req.file.path);
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Le téléphone doit contenir 8 chiffres" 
+            });
+        }
+
+        // Validation URL
+        if (!adresseMapUrl.startsWith('http')) {
+            if (req.file) fs.unlinkSync(req.file.path);
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ L'URL doit commencer par http ou https" 
+            });
+        }
+
+        // Vérification email unique
+        const existe = await PersonneAllergique.findOne({ email }) ||
+                       await Medecin.findOne({ email }) ||
+                       await Magasin.findOne({ email }) ||
+                       await Admin.findOne({ email });
+
+        if (existe) {
+            if (req.file) fs.unlinkSync(req.file.path);
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Cet email est déjà utilisé" 
+            });
+        }
+
+        // Génération OTP
+        const codeOTP = genererOTP();
+        const expirationOTP = new Date();
+        expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
+        const motDePasseHash = await bcrypt.hash(motDePasse, 10);
+
+        // Envoi email
+        const emailEnvoye = await envoyerEmail(email, prenomresponsable, codeOTP);
+        if (!emailEnvoye) {
+            if (req.file) fs.unlinkSync(req.file.path);
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Impossible d'envoyer l'email. Vérifiez votre adresse." 
+            });
+        }
+
+        // Création du magasin
+        const photoPath = `/uploads/cartes_fiscales/${req.file.filename}`;
+        
+        const nouveauMagasin = new Magasin({
+            nomresponsable,
+            prenomresponsable,
+            email,
             motDePasse: motDePasseHash,
-            nomBoutique,
-            typeMagasin,
-            numeroPatente,
-            adresseMagasin,
+            nomMagasin,
+            adresseMapUrl,
             telephoneMagasin,
+            emailMagasin: emailMagasin || email,
+            photoCarteFiscale: photoPath,
             estVerifie: false,
             codeOTP,
             expirationOTP
         });
 
         await nouveauMagasin.save();
-
-        await transporter.sendMail({
-            from: 'AllergoCare <isramachlouch2004@gmail.com>',
-            to: email,
-            subject: 'Vérification de votre compte magasin - Code OTP',
-            html: `
-                <div style="font-family: Arial, sans-serif;">
-                    <h2 style="color: #00C853;">Bienvenue sur AllergoCare !</h2>
-                    <p>Votre code de vérification est :</p>
-                    <h1 style="color: #00C853; font-size: 32px;">${codeOTP}</h1>
-                    <p>Ce code est valable 5 minutes.</p>
-                </div>
-            `
-        });
+        console.log("✅ Magasin enregistré avec succès:", nouveauMagasin._id);
 
         res.status(201).json({ 
             succes: true, 
-            message: "Inscription magasin réussie. Code de vérification envoyé par email." 
+            message: "✅ Inscription magasin réussie ! Un code de vérification a été envoyé à votre adresse email." 
         });
         
     } catch (err) {
-        console.error("Erreur inscription magasin:", err);
+        console.error("❌ Erreur inscription magasin:", err);
+        if (req.file) {
+            try {
+                fs.unlinkSync(req.file.path);
+            } catch (e) {}
+        }
         res.status(500).json({ 
             succes: false, 
             message: "Erreur serveur: " + err.message 
@@ -314,121 +458,62 @@ exports.inscrireMagasin = async (req, res) => {
     }
 };
 
-// --- VÉRIFICATION OTP (pour tous les types) ---
+// --- VÉRIFICATION OTP ---
 exports.verifierOTP = async (req, res) => {
     try {
         const { email, codeOTP, type } = req.body;
-        
+
         let utilisateur;
-        
-        if (type === 'personneAllergique') {
-            utilisateur = await PersonneAllergique.findOne({ email });
-        } else if (type === 'medecin') {
-            utilisateur = await Medecin.findOne({ email });
-        } else if (type === 'magasin') {
-            utilisateur = await Magasin.findOne({ email });
-        } else {
-            return res.status(400).json({ succes: false, message: "Type d'utilisateur invalide." });
-        }
+        if (type === 'personneAllergique') utilisateur = await PersonneAllergique.findOne({ email });
+        else if (type === 'medecin') utilisateur = await Medecin.findOne({ email });
+        else if (type === 'magasin') utilisateur = await Magasin.findOne({ email });
+        else return res.status(400).json({ succes: false, message: "Type invalide" });
 
-        if (!utilisateur) {
-            return res.status(404).json({ succes: false, message: "Utilisateur non trouvé." });
-        }
+        if (!utilisateur) return res.status(404).json({ succes: false, message: "Utilisateur non trouvé" });
 
-        // Si déjà vérifié, on connecte quand même
         if (utilisateur.estVerifie) {
-            const token = jwt.sign(
-                { id: utilisateur._id, type: type }, 
-                process.env.JWT_SECRET || 'VOTRE_CLE_SECRETE', 
-                { expiresIn: '24h' }
-            );
-
-            return res.status(200).json({ 
-                succes: true, 
-                message: "Compte déjà vérifié.",
-                token,
-                type: type,
-                utilisateur: {
-                    id: utilisateur._id,
-                    nom: utilisateur.nom,
-                    prenom: utilisateur.prenom,
-                    email: utilisateur.email,
-                    specialite: utilisateur.specialite
-                }
-            });
+            const token = jwt.sign({ id: utilisateur._id, type }, process.env.JWT_SECRET || 'CLE_SECRETE', { expiresIn: '24h' });
+            return res.status(200).json({ succes: true, message: "Compte déjà vérifié", token });
         }
 
-        if (!utilisateur.codeOTP || !utilisateur.expirationOTP) {
-            return res.status(400).json({ succes: false, message: "Aucun code trouvé." });
-        }
-
-        if (new Date() > utilisateur.expirationOTP) {
-            return res.status(400).json({ succes: false, message: "Code expiré." });
-        }
-
-        if (utilisateur.codeOTP !== codeOTP) {
-            return res.status(400).json({ succes: false, message: "Code incorrect." });
-        }
+        if (!utilisateur.codeOTP || !utilisateur.expirationOTP) 
+            return res.status(400).json({ succes: false, message: "Aucun code OTP trouvé" });
+        
+        if (new Date() > utilisateur.expirationOTP) 
+            return res.status(400).json({ succes: false, message: "Code expiré" });
+        
+        if (utilisateur.codeOTP !== codeOTP) 
+            return res.status(400).json({ succes: false, message: "Code incorrect" });
 
         utilisateur.estVerifie = true;
         utilisateur.codeOTP = undefined;
         utilisateur.expirationOTP = undefined;
         await utilisateur.save();
 
-        const token = jwt.sign(
-            { id: utilisateur._id, type: type }, 
-            process.env.JWT_SECRET || 'VOTRE_CLE_SECRETE', 
-            { expiresIn: '24h' }
-        );
-
-        res.status(200).json({ 
-            succes: true, 
-            message: "Compte vérifié avec succès !",
-            token,
-            type: type,
-            utilisateur: {
-                id: utilisateur._id,
-                nom: utilisateur.nom,
-                prenom: utilisateur.prenom,
-                email: utilisateur.email
-            }
-        });
+        const token = jwt.sign({ id: utilisateur._id, type }, process.env.JWT_SECRET || 'CLE_SECRETE', { expiresIn: '24h' });
+        res.status(200).json({ succes: true, message: "Compte vérifié avec succès", token });
         
     } catch (err) {
-        console.error("Erreur vérification OTP:", err);
+        console.error(err);
         res.status(500).json({ succes: false, message: "Erreur serveur" });
     }
 };
 
-// --- RENVOYER OTP (AJOUTÉ) ---
+// --- RENVOI OTP ---
 exports.renvoyerOTP = async (req, res) => {
     try {
         const { email, type } = req.body;
-        
+        if (!email) return res.status(400).json({ succes: false, message: "Email requis" });
+
         let utilisateur;
-        
-        if (type === 'personneAllergique') {
-            utilisateur = await PersonneAllergique.findOne({ email });
-        } else if (type === 'medecin') {
-            utilisateur = await Medecin.findOne({ email });
-        } else if (type === 'magasin') {
-            utilisateur = await Magasin.findOne({ email });
-        } else {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Type d'utilisateur invalide." 
-            });
-        }
+        if (type === 'personneAllergique') utilisateur = await PersonneAllergique.findOne({ email });
+        else if (type === 'medecin') utilisateur = await Medecin.findOne({ email });
+        else if (type === 'magasin') utilisateur = await Magasin.findOne({ email });
+        else return res.status(400).json({ succes: false, message: "Type invalide" });
 
-        if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Utilisateur non trouvé." 
-            });
-        }
+        if (!utilisateur) return res.status(404).json({ succes: false, message: "Utilisateur non trouvé" });
 
-        // Générer un nouveau code OTP
-        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
+        const codeOTP = genererOTP();
         const expirationOTP = new Date();
         expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
 
@@ -436,32 +521,24 @@ exports.renvoyerOTP = async (req, res) => {
         utilisateur.expirationOTP = expirationOTP;
         await utilisateur.save();
 
-        // Envoyer l'email avec le nouveau code
-        await transporter.sendMail({
-            from: 'AllergoCare <isramachlouch2004@gmail.com>',
-            to: email,
-            subject: 'Nouveau code de vérification - AllergoCare',
-            html: `
-                <div style="font-family: Arial, sans-serif; padding: 20px;">
-                    <h2 style="color: #50A5D5;">Nouveau code de vérification</h2>
-                    <p>Voici votre nouveau code :</p>
-                    <h1 style="font-size: 40px; color: #4CAF86; letter-spacing: 5px;">${codeOTP}</h1>
-                    <p>Ce code est valable 5 minutes.</p>
-                </div>
-            `
-        });
+        const prenom = utilisateur.prenom || utilisateur.prenomresponsable;
+        const emailEnvoye = await envoyerEmail(utilisateur.email, prenom, codeOTP);
+        
+        if (!emailEnvoye) {
+            utilisateur.codeOTP = undefined;
+            utilisateur.expirationOTP = undefined;
+            await utilisateur.save();
+            return res.status(400).json({ 
+                succes: false, 
+                message: "❌ Impossible d'envoyer l'email. Adresse invalide." 
+            });
+        }
 
-        res.json({
-            succes: true,
-            message: "Nouveau code envoyé avec succès"
-        });
-
-    } catch (error) {
-        console.error("❌ Erreur renvoi OTP:", error);
-        res.status(500).json({
-            succes: false,
-            message: "Erreur lors du renvoi du code"
-        });
+        res.json({ succes: true, message: "Nouveau code envoyé" });
+        
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ succes: false, message: "Erreur serveur" });
     }
 };
 
@@ -469,116 +546,71 @@ exports.renvoyerOTP = async (req, res) => {
 exports.connexion = async (req, res) => {
     try {
         const { email, motDePasse } = req.body;
-        
-        // 1. Chercher l'utilisateur dans les différents modèles
+
         let utilisateur = await PersonneAllergique.findOne({ email });
         let type = 'personneAllergique';
-        
-        if (!utilisateur) {
-            utilisateur = await Medecin.findOne({ email });
-            type = 'medecin';
-        }
-        
-        if (!utilisateur) {
-            utilisateur = await Magasin.findOne({ email });
-            type = 'magasin';
-        }
-        
-        // 2. Vérifications de sécurité
-        if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Email ou mot de passe incorrect." 
-            });
-        }
-        
-        if (!utilisateur.estVerifie) {
-            return res.status(403).json({ 
-                succes: false, 
-                message: "Compte non vérifié. Vérifiez votre email." 
-            });
-        }
+        if (!utilisateur) { utilisateur = await Medecin.findOne({ email }); type = 'medecin'; }
+        if (!utilisateur) { utilisateur = await Magasin.findOne({ email }); type = 'magasin'; }
+        if (!utilisateur) return res.status(404).json({ succes: false, message: "Email ou mot de passe incorrect" });
+
+        if (!utilisateur.estVerifie) return res.status(403).json({ succes: false, message: "Compte non vérifié" });
 
         const motDePasseValide = await bcrypt.compare(motDePasse, utilisateur.motDePasse);
-        if (!motDePasseValide) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Email ou mot de passe incorrect." 
-            });
-        }
+        if (!motDePasseValide) return res.status(400).json({ succes: false, message: "Email ou mot de passe incorrect" });
 
-        // 3. Génération du Token JWT
-        const token = jwt.sign(
-            { id: utilisateur._id, type: type }, 
-            process.env.JWT_SECRET || 'VOTRE_CLE_SECRETE', 
-            { expiresIn: '24h' }
-        );
-        
-        // 4. PRÉPARATION DES DONNÉES
+        const token = jwt.sign({ id: utilisateur._id, type }, process.env.JWT_SECRET || 'CLE_SECRETE', { expiresIn: '24h' });
+
         const donneesUtilisateur = {
             id: utilisateur._id,
-            nom: utilisateur.nom || utilisateur.nomresponsable || "", 
-            prenom: utilisateur.prenom || utilisateur.prenomresponsable || "",
             email: utilisateur.email,
             type: type
         };
-        
-        // Ajout des spécificités par rôle
-        if (type === 'medecin') {
+
+        if (type === 'personneAllergique') {
+            donneesUtilisateur.nom = utilisateur.nom;
+            donneesUtilisateur.prenom = utilisateur.prenom;
+            donneesUtilisateur.allergies = utilisateur.allergies;
+        } else if (type === 'medecin') {
+            donneesUtilisateur.nom = utilisateur.nom;
+            donneesUtilisateur.prenom = utilisateur.prenom;
             donneesUtilisateur.specialite = utilisateur.specialite;
             donneesUtilisateur.adresseCabinet = utilisateur.adresseCabinet;
             donneesUtilisateur.telephoneCabinet = utilisateur.telephoneCabinet;
+            donneesUtilisateur.verificationAnnuaire = utilisateur.verificationAnnuaire;
         } else if (type === 'magasin') {
-            donneesUtilisateur.nomBoutique = utilisateur.nomBoutique;
-            donneesUtilisateur.typeMagasin = utilisateur.typeMagasin;
-            donneesUtilisateur.numeroPatente = utilisateur.numeroPatente;
-        } else {
-            donneesUtilisateur.allergies = utilisateur.allergies;
+            donneesUtilisateur.nomresponsable = utilisateur.nomresponsable;
+            donneesUtilisateur.prenomresponsable = utilisateur.prenomresponsable;
+            donneesUtilisateur.nomMagasin = utilisateur.nomMagasin;
+            donneesUtilisateur.telephoneMagasin = utilisateur.telephoneMagasin;
+            donneesUtilisateur.adresseMapUrl = utilisateur.adresseMapUrl;
+            donneesUtilisateur.emailMagasin = utilisateur.emailMagasin;
+            donneesUtilisateur.logoUrl = utilisateur.logoUrl;
+            donneesUtilisateur.produitsActifs = utilisateur.produitsActifs;
         }
-        
-        // 5. Envoi de la réponse structurée
+
         res.status(200).json({ 
             succes: true, 
             token, 
             type,
-            user: donneesUtilisateur,
             utilisateur: donneesUtilisateur
         });
         
     } catch (err) {
-        console.error("Erreur connexion:", err);
+        console.error(err);
         res.status(500).json({ succes: false, message: "Erreur serveur" });
     }
 };
 
-// --- METTRE À JOUR ALLERGIES (pour personne allergique) ---
+// --- METTRE À JOUR ALLERGIES ---
 exports.mettreAJourAllergies = async (req, res) => {
     try {
         const { email, allergies } = req.body;
-        
-        const personne = await PersonneAllergique.findOneAndUpdate(
-            { email: email },
-            { $set: { allergies: allergies } },
-            { new: true }
-        );
-
-        if (!personne) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Personne non trouvée." 
-            });
-        }
-
-        res.status(200).json({ 
-            succes: true, 
-            message: "Allergies enregistrées avec succès !" 
-        });
+        const personne = await PersonneAllergique.findOneAndUpdate({ email }, { $set: { allergies } }, { new: true });
+        if (!personne) return res.status(404).json({ succes: false, message: "Personne non trouvée" });
+        res.status(200).json({ succes: true, message: "Allergies mises à jour" });
     } catch (err) {
-        console.error("Erreur mise à jour allergies:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur : " + err.message 
-        });
+        console.error(err);
+        res.status(500).json({ succes: false, message: "Erreur serveur" });
     }
 };
 
@@ -587,28 +619,13 @@ exports.motDePasseOublie = async (req, res) => {
     try {
         const { email } = req.body;
         
-        // Chercher dans chaque modèle
         let utilisateur = await PersonneAllergique.findOne({ email });
         let type = 'personneAllergique';
-        
-        if (!utilisateur) {
-            utilisateur = await Medecin.findOne({ email });
-            type = 'medecin';
-        }
-        
-        if (!utilisateur) {
-            utilisateur = await Magasin.findOne({ email });
-            type = 'magasin';
-        }
-        
-        if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Aucun compte associé à cet email." 
-            });
-        }
+        if (!utilisateur) { utilisateur = await Medecin.findOne({ email }); type = 'medecin'; }
+        if (!utilisateur) { utilisateur = await Magasin.findOne({ email }); type = 'magasin'; }
+        if (!utilisateur) return res.status(404).json({ succes: false, message: "❌ Aucun compte associé à cet email" });
 
-        const codeOTP = Math.floor(100000 + Math.random() * 900000).toString();
+        const codeOTP = genererOTP();
         const expirationOTP = new Date();
         expirationOTP.setMinutes(expirationOTP.getMinutes() + 5);
 
@@ -616,90 +633,28 @@ exports.motDePasseOublie = async (req, res) => {
         utilisateur.expirationOTP = expirationOTP;
         await utilisateur.save();
 
-        await transporter.sendMail({
-            from: 'AllergoCare <nihelbenhamida41@gmail.com>',
-            to: email,
-            subject: 'Réinitialisation de mot de passe - Code OTP',
-            html: `
-                <div style="font-family: Arial, sans-serif;">
-                    <h2 style="color: #00C853;">Réinitialisation de mot de passe</h2>
-                    <p>Votre code de vérification est :</p>
-                    <h1 style="color: #00C853; font-size: 48px;">${codeOTP}</h1>
-                    <p>Ce code est valable 5 minutes.</p>
-                </div>
-            `
-        });
-
-        res.status(200).json({ 
-            succes: true, 
-            message: "Code de réinitialisation envoyé à votre email.",
-            type: type
-        });
+        const prenom = utilisateur.prenom || utilisateur.prenomresponsable;
+        const emailEnvoye = await envoyerEmail(utilisateur.email, prenom, codeOTP);
         
-    } catch (err) {
-        console.error("Erreur mot de passe oublié:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur" 
-        });
-    }
-};
-
-// --- VÉRIFIER CODE RÉINITIALISATION ---
-exports.verifierCodeReinitialisation = async (req, res) => {
-    try {
-        const { email, codeOTP } = req.body;
-        
-        // Chercher dans chaque modèle
-        let utilisateur = await PersonneAllergique.findOne({ email });
-        
-        if (!utilisateur) {
-            utilisateur = await Medecin.findOne({ email });
-        }
-        
-        if (!utilisateur) {
-            utilisateur = await Magasin.findOne({ email });
-        }
-
-        if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Utilisateur non trouvé." 
-            });
-        }
-
-        if (!utilisateur.codeOTP) {
+        if (!emailEnvoye) {
+            utilisateur.codeOTP = undefined;
+            utilisateur.expirationOTP = undefined;
+            await utilisateur.save();
             return res.status(400).json({ 
                 succes: false, 
-                message: "Aucun code de vérification trouvé." 
-            });
-        }
-
-        if (new Date() > utilisateur.expirationOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Code expiré. Demandez un nouveau code." 
-            });
-        }
-
-        if (utilisateur.codeOTP !== codeOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Code incorrect." 
+                message: "❌ Impossible d'envoyer l'email. Adresse invalide." 
             });
         }
 
         res.status(200).json({ 
             succes: true, 
-            message: "Code valide."
+            message: "✅ Code de réinitialisation envoyé à votre email",
+            type 
         });
         
-    } catch (err) {
-        console.error("Erreur vérification code:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur" 
-        });
+    } catch (err) { 
+        console.error(err); 
+        res.status(500).json({ succes: false, message: "Erreur serveur" }); 
     }
 };
 
@@ -708,37 +663,16 @@ exports.reinitialiserMotDePasse = async (req, res) => {
     try {
         const { email, codeOTP, nouveauMotDePasse } = req.body;
         
-        // Chercher dans chaque modèle
         let utilisateur = await PersonneAllergique.findOne({ email });
+        if (!utilisateur) { utilisateur = await Medecin.findOne({ email }); }
+        if (!utilisateur) { utilisateur = await Magasin.findOne({ email }); }
+        if (!utilisateur) return res.status(404).json({ succes: false, message: "Utilisateur non trouvé" });
+
+        if (!utilisateur.codeOTP || utilisateur.codeOTP !== codeOTP) 
+            return res.status(400).json({ succes: false, message: "Code invalide" });
         
-        if (!utilisateur) {
-            utilisateur = await Medecin.findOne({ email });
-        }
-        
-        if (!utilisateur) {
-            utilisateur = await Magasin.findOne({ email });
-        }
-
-        if (!utilisateur) {
-            return res.status(404).json({ 
-                succes: false, 
-                message: "Utilisateur non trouvé." 
-            });
-        }
-
-        if (!utilisateur.codeOTP || utilisateur.codeOTP !== codeOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Code invalide." 
-            });
-        }
-
-        if (new Date() > utilisateur.expirationOTP) {
-            return res.status(400).json({ 
-                succes: false, 
-                message: "Code expiré." 
-            });
-        }
+        if (new Date() > utilisateur.expirationOTP) 
+            return res.status(400).json({ succes: false, message: "Code expiré" });
 
         const motDePasseHash = await bcrypt.hash(nouveauMotDePasse, 10);
         utilisateur.motDePasse = motDePasseHash;
@@ -746,16 +680,67 @@ exports.reinitialiserMotDePasse = async (req, res) => {
         utilisateur.expirationOTP = undefined;
         await utilisateur.save();
 
-        res.status(200).json({ 
-            succes: true, 
-            message: "Mot de passe réinitialisé avec succès." 
-        });
+        res.status(200).json({ succes: true, message: "Mot de passe réinitialisé avec succès" });
         
-    } catch (err) {
-        console.error("Erreur réinitialisation mot de passe:", err);
-        res.status(500).json({ 
-            succes: false, 
-            message: "Erreur serveur" 
+    } catch (err) { 
+        console.error(err); 
+        res.status(500).json({ succes: false, message: "Erreur serveur" }); 
+    }
+};
+
+// --- VÉRIFIER CODE DE RÉINITIALISATION ---
+exports.verifierCodeReinitialisation = async (req, res) => {
+    try {
+        const { email, codeOTP } = req.body;
+        
+        let utilisateur = await PersonneAllergique.findOne({ email });
+        if (!utilisateur) { utilisateur = await Medecin.findOne({ email }); }
+        if (!utilisateur) { utilisateur = await Magasin.findOne({ email }); }
+        
+        if (!utilisateur) {
+            return res.status(404).json({ message: "Utilisateur non trouvé" });
+        }
+
+        if (!utilisateur.codeOTP || utilisateur.codeOTP !== codeOTP) {
+            return res.status(400).json({ message: "Code invalide" });
+        }
+
+        if (new Date() > utilisateur.expirationOTP) {
+            return res.status(400).json({ message: "Code expiré" });
+        }
+
+        res.json({ succes: true, message: "Code valide" });
+        
+    } catch (error) {
+        console.error("❌ Erreur vérification code:", error);
+        res.status(500).json({ message: "Erreur serveur" });
+    }
+};
+
+// --- VÉRIFIER MÉDECIN PAR EMAIL (API POUR ADMIN) ---
+exports.verifierMedecinParEmail = async (req, res) => {
+    try {
+        const { email } = req.body;
+        const verification = medecinVerificationService.verifierParEmail(email);
+        res.json({ succes: true, verification });
+    } catch (error) {
+        console.error("Erreur vérification médecin:", error);
+        res.status(500).json({ message: "Erreur serveur" });
+    }
+};
+
+// --- RÉCUPÉRER MÉDECINS PAR SPÉCIALITÉ ---
+exports.getMedecinsParSpecialite = async (req, res) => {
+    try {
+        const { specialite } = req.params;
+        const medecins = medecinVerificationService.getMedecinsParSpecialite(specialite);
+        res.json({
+            succes: true,
+            medecins: medecins,
+            count: medecins.length
         });
+    } catch (error) {
+        console.error("Erreur:", error);
+        res.status(500).json({ message: "Erreur serveur" });
     }
 };

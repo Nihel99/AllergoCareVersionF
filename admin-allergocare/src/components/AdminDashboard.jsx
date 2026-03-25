@@ -8,14 +8,14 @@ import {
   Save, X, Edit, Lock, Menu, FileText,
   Download, ExternalLink, Image as ImageIcon,
   Calendar, Mail, Phone, MapPin, Briefcase,
-  Tag, Clock, CheckSquare, XSquare
+  Tag, Clock, CheckSquare, XSquare, Bell,
+  UserCheck, UserX, Clock as ClockIcon
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import ProfileModal from './ProfileModal';
 
 const AdminDashboard = () => {
   const [users, setUsers] = useState({ magasins: [], medecins: [], personnes: [], total: 0 });
-  const [loading, setLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState(null);
   const [showDetails, setShowDetails] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -24,6 +24,7 @@ const AdminDashboard = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [adminProfile, setAdminProfile] = useState(null);
+  const [showNotifications, setShowNotifications] = useState(false);
   const [profileForm, setProfileForm] = useState({
     nom: '',
     email: '',
@@ -65,13 +66,11 @@ const AdminDashboard = () => {
         headers: { Authorization: `Bearer ${token}` }
       });
       setUsers(response.data);
-      setLoading(false);
     } catch (error) {
       if (error.response?.status === 401) {
         localStorage.removeItem('token');
         navigate('/');
       }
-      setLoading(false);
     }
   };
 
@@ -91,6 +90,187 @@ const AdminDashboard = () => {
       }
     } catch (error) {
       console.error("Erreur chargement profil:", error);
+    }
+  };
+
+  // COMPTAGE DES DEMANDES EN ATTENTE
+  const getPendingRequests = () => {
+    const pendingMedecins = users.medecins?.filter(m => m.estVerifie && !m.estAccepte && m.statut !== 'refuse') || [];
+    const pendingMagasins = users.magasins?.filter(m => m.estVerifie && !m.estAccepte && m.statut !== 'refuse') || [];
+    return {
+      total: pendingMedecins.length + pendingMagasins.length,
+      medecins: pendingMedecins.length,
+      magasins: pendingMagasins.length,
+      medecinsList: pendingMedecins,
+      magasinsList: pendingMagasins
+    };
+  };
+
+  const pendingRequests = getPendingRequests();
+
+  // ✅ NOUVELLE FONCTION : Badge de vérification annuaire
+  const getAnnuaireVerificationBadge = (medecin) => {
+    if (!medecin || medecin.type !== 'medecin') return null;
+    
+    const verification = medecin.verificationAnnuaire;
+    
+    if (!verification) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">
+          <AlertCircle size={12} />
+          Non vérifié
+        </span>
+      );
+    }
+    
+    if (verification.existeDansAnnuaire && verification.emailCorrespond) {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-700 text-xs rounded-full">
+          <CheckCircle size={12} />
+          ✅ Existe dans l'annuaire
+        </span>
+      );
+    } else if (verification.niveau === 'partiel') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-orange-100 text-orange-700 text-xs rounded-full cursor-pointer group relative">
+          <AlertCircle size={12} />
+          ⚠️ Email non correspondant
+          <div className="absolute bottom-full left-0 mb-1 hidden group-hover:block bg-gray-800 text-white text-xs rounded p-2 w-48 z-10">
+            Email attendu: {verification.detailsAnnuaire?.email || 'Non disponible'}
+          </div>
+        </span>
+      );
+    } else if (verification.niveau === 'email_seul') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 text-red-700 text-xs rounded-full cursor-pointer group relative">
+          <XCircle size={12} />
+          ❌ Email associé à un autre médecin
+          <div className="absolute bottom-full left-0 mb-1 hidden group-hover:block bg-gray-800 text-white text-xs rounded p-2 w-56 z-10">
+            {verification.detailsAnnuaire?.nom} {verification.detailsAnnuaire?.prenom} - {verification.detailsAnnuaire?.lib_spec}
+          </div>
+        </span>
+      );
+    } else {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-1 bg-red-100 text-red-700 text-xs rounded-full">
+          <XCircle size={12} />
+          ❌ N'existe pas dans l'annuaire
+        </span>
+      );
+    }
+  };
+
+  // ✅ NOUVELLE FONCTION : Message détaillé pour le modal
+  const getAnnuaireMessage = (medecin) => {
+    if (!medecin || medecin.type !== 'medecin') return null;
+    
+    const verification = medecin.verificationAnnuaire;
+    
+    if (!verification) {
+      return (
+        <div className="bg-gray-50 p-3 rounded-lg">
+          <p className="text-sm text-gray-600">Aucune vérification effectuée</p>
+        </div>
+      );
+    }
+    
+    if (verification.existeDansAnnuaire && verification.emailCorrespond) {
+      return (
+        <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <CheckCircle size={20} className="text-green-600 mt-0.5" />
+            <div>
+              <h4 className="font-semibold text-green-800">✅ Médecin trouvé dans l'annuaire officiel</h4>
+              <p className="text-sm text-green-700 mt-1">
+                Toutes les informations correspondent à l'annuaire des médecins spécialistes en Tunisie.
+              </p>
+              {verification.detailsAnnuaire && (
+                <div className="mt-2 text-xs text-green-600">
+                  <p>📋 Détails annuaire:</p>
+                  <p>• Spécialité: {verification.detailsAnnuaire.lib_spec}</p>
+                  <p>• Adresse: {verification.detailsAnnuaire.adr1}</p>
+                  <p>• Gouvernorat: {verification.detailsAnnuaire.lib_gouv}</p>
+                  <p>• Téléphone: {verification.detailsAnnuaire.tel || 'Non renseigné'}</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    } else if (verification.niveau === 'partiel') {
+      return (
+        <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle size={20} className="text-orange-600 mt-0.5" />
+            <div>
+              <h4 className="font-semibold text-orange-800">⚠️ Information partielle</h4>
+              <p className="text-sm text-orange-700 mt-1">
+                Le médecin existe dans l'annuaire mais avec un email différent.
+              </p>
+              {verification.detailsAnnuaire && (
+                <div className="mt-2 text-xs text-orange-600">
+                  <p>📧 Email attendu: <strong>{verification.detailsAnnuaire.email || 'Non renseigné'}</strong></p>
+                  <p className="mt-1">📋 Autres informations:</p>
+                  <p>• Spécialité: {verification.detailsAnnuaire.lib_spec}</p>
+                  <p>• Adresse: {verification.detailsAnnuaire.adr1}</p>
+                  <p>• Gouvernorat: {verification.detailsAnnuaire.lib_gouv}</p>
+                </div>
+              )}
+              <p className="text-xs text-orange-600 mt-2">
+                {verification.suggestion || "Veuillez contacter le médecin pour utiliser l'email officiel."}
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    } else if (verification.niveau === 'email_seul') {
+      return (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <XCircle size={20} className="text-red-600 mt-0.5" />
+            <div>
+              <h4 className="font-semibold text-red-800">❌ Conflit d'email</h4>
+              <p className="text-sm text-red-700 mt-1">
+                Cet email est associé à un autre médecin dans l'annuaire.
+              </p>
+              {verification.detailsAnnuaire && (
+                <div className="mt-2 text-xs text-red-600">
+                  <p>👨‍⚕️ Médecin associé: <strong>{verification.detailsAnnuaire.nom} {verification.detailsAnnuaire.prenom}</strong></p>
+                  <p>• Spécialité: {verification.detailsAnnuaire.lib_spec}</p>
+                  <p>• Gouvernorat: {verification.detailsAnnuaire.lib_gouv}</p>
+                </div>
+              )}
+              <p className="text-xs text-red-600 mt-2">
+                {verification.suggestion || "Veuillez demander au médecin d'utiliser son email professionnel."}
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    } else {
+      return (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+          <div className="flex items-start gap-3">
+            <XCircle size={20} className="text-red-600 mt-0.5" />
+            <div>
+              <h4 className="font-semibold text-red-800">❌ Médecin non trouvé dans l'annuaire</h4>
+              <p className="text-sm text-red-700 mt-1">
+                Aucune correspondance trouvée dans l'annuaire officiel des médecins spécialistes en Tunisie.
+              </p>
+              <div className="mt-2 text-xs text-red-600">
+                <p>🔍 Informations vérifiées:</p>
+                <p>• Nom: {medecin.nom}</p>
+                <p>• Prénom: {medecin.prenom}</p>
+                <p>• Spécialité: {medecin.specialite}</p>
+                <p>• Email: {medecin.email}</p>
+              </div>
+              <p className="text-xs text-red-600 mt-2">
+                {verification.suggestion || "Veuillez vérifier manuellement les informations du médecin avant de valider son compte."}
+              </p>
+            </div>
+          </div>
+        </div>
+      );
     }
   };
 
@@ -235,6 +415,126 @@ const AdminDashboard = () => {
     { label: 'Personnes', value: safeUsers.personnes.length, icon: User, color: 'from-green-500 to-green-600' }
   ];
 
+  // COMPOSANT DE NOTIFICATION
+  const NotificationBell = () => (
+    <div className="relative">
+      <button
+        onClick={() => setShowNotifications(!showNotifications)}
+        className="p-2 hover:bg-gray-100 rounded-lg relative"
+      >
+        <Bell size={20} className="text-gray-600" />
+        {pendingRequests.total > 0 && (
+          <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center animate-pulse">
+            {pendingRequests.total}
+          </span>
+        )}
+      </button>
+
+      {showNotifications && (
+        <div className="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-xl border z-50">
+          <div className="p-3 border-b bg-gray-50 rounded-t-lg">
+            <h3 className="font-semibold text-gray-800 flex items-center gap-2">
+              <Bell size={16} className="text-blue-600" />
+              Demandes en attente
+            </h3>
+          </div>
+          
+          <div className="max-h-96 overflow-y-auto">
+            {pendingRequests.total === 0 ? (
+              <div className="p-4 text-center text-gray-500">
+                <CheckCircle size={32} className="mx-auto mb-2 text-green-500" />
+                <p className="text-sm">Aucune demande en attente</p>
+              </div>
+            ) : (
+              <>
+                {/* Médecins en attente */}
+                {pendingRequests.medecinsList.length > 0 && (
+                  <div className="p-3">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Stethoscope size={14} className="text-blue-600" />
+                      <span className="text-xs font-medium text-gray-600">
+                        Médecins ({pendingRequests.medecinsList.length})
+                      </span>
+                    </div>
+                    {pendingRequests.medecinsList.map(medecin => (
+                      <div 
+                        key={medecin._id}
+                        className="p-2 hover:bg-blue-50 rounded-lg cursor-pointer mb-1 border-l-3 border-blue-500 pl-3"
+                        onClick={() => {
+                          setSelectedUser({...medecin, type: 'medecin'});
+                          setShowDetails(true);
+                          setShowNotifications(false);
+                        }}
+                      >
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <p className="font-medium text-sm">{medecin.nom} {medecin.prenom}</p>
+                            <p className="text-xs text-gray-500">{medecin.email}</p>
+                          </div>
+                          <div className="flex gap-1">
+                            <span className="px-1.5 py-0.5 bg-yellow-100 text-yellow-700 rounded text-xs">
+                              En attente
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Magasins en attente */}
+                {pendingRequests.magasinsList.length > 0 && (
+                  <div className="p-3 border-t">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Store size={14} className="text-green-600" />
+                      <span className="text-xs font-medium text-gray-600">
+                        Magasins ({pendingRequests.magasinsList.length})
+                      </span>
+                    </div>
+                    {pendingRequests.magasinsList.map(magasin => (
+                      <div 
+                        key={magasin._id}
+                        className="p-2 hover:bg-green-50 rounded-lg cursor-pointer mb-1 border-l-3 border-green-500 pl-3"
+                        onClick={() => {
+                          setSelectedUser({...magasin, type: 'magasin'});
+                          setShowDetails(true);
+                          setShowNotifications(false);
+                        }}
+                      >
+                        <div className="flex justify-between items-center">
+                          <div>
+                            <p className="font-medium text-sm">{magasin.nomMagasin}</p>
+                            <p className="text-xs text-gray-500">{magasin.email}</p>
+                          </div>
+                          <div className="flex gap-1">
+                            <span className="px-1.5 py-0.5 bg-yellow-100 text-yellow-700 rounded text-xs">
+                              En attente
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {pendingRequests.total > 0 && (
+            <div className="p-3 border-t bg-gray-50 rounded-b-lg">
+              <button
+                onClick={() => setActiveTab('tous')}
+                className="w-full text-xs text-blue-600 hover:text-blue-800 font-medium"
+              >
+                Voir toutes les demandes
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   const StatCard = ({ stat }) => (
     <div className="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-all duration-300 border border-gray-100">
       <div className="flex items-center justify-between">
@@ -290,6 +590,8 @@ const AdminDashboard = () => {
               {user.type === 'medecin' ? 'Médecin' : user.type === 'magasin' ? 'Magasin' : 'Personne'}
             </span>
             {getStatusBadge()}
+            {/* ✅ AJOUT : Badge de vérification annuaire pour les médecins */}
+            {user.type === 'medecin' && getAnnuaireVerificationBadge(user)}
           </div>
         </td>
         <td className="px-2 sm:px-4 py-2 sm:py-3">
@@ -333,7 +635,7 @@ const AdminDashboard = () => {
     );
   };
 
-  // Modal de détails amélioré avec design moderne et correction de l'affichage des images
+  // Modal de détails
   const DetailsModal = ({ user, onClose }) => {
     if (!user) return null;
 
@@ -357,43 +659,15 @@ const AdminDashboard = () => {
       }
     };
 
-    const getStatusIcon = (status) => {
-      switch(status) {
-        case 'accepte': return <CheckCircle size={16} className="text-green-600" />;
-        case 'refuse': return <XCircle size={16} className="text-red-600" />;
-        case 'en_attente': return <Clock size={16} className="text-yellow-600" />;
-        default: return <AlertCircle size={16} className="text-gray-600" />;
-      }
-    };
-
-    // Fonction pour afficher la carte fiscale (VERSION CORRIGÉE)
     const renderCarteFiscale = () => {
-      if (!user.photoCarteFiscale) {
-        console.log("Aucune carte fiscale pour cet utilisateur");
-        return null;
-      }
+      if (!user.photoCarteFiscale) return null;
 
-      console.log("📸 Données reçues - photoCarteFiscale:", user.photoCarteFiscale);
-
-      // Nettoyer le chemin de l'image
       let imagePath = user.photoCarteFiscale;
-      
-      // Remplacer les backslashes par des forward slashes
-      imagePath = imagePath.replace(/\\/g, '/');
-      
-      // Supprimer les doubles slashes
-      imagePath = imagePath.replace(/\/+/g, '/');
-      
-      // Si le chemin ne commence pas par un slash, on l'ajoute
-      if (!imagePath.startsWith('/')) {
-        imagePath = '/' + imagePath;
-      }
+      imagePath = imagePath.replace(/\\/g, '/').replace(/\/+/g, '/');
+      if (!imagePath.startsWith('/')) imagePath = '/' + imagePath;
 
-      // Construire l'URL complète avec le port du backend
       const baseUrl = 'http://localhost:8000';
       const imageUrl = `${baseUrl}${imagePath}`;
-      
-      console.log("✅ URL finale construite:", imageUrl);
 
       return (
         <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-5 border border-blue-100">
@@ -421,13 +695,9 @@ const AdminDashboard = () => {
                   alt="Carte fiscale"
                   className="max-w-full h-auto max-h-64 object-contain rounded-lg shadow-sm"
                   onError={(e) => {
-                    console.error("❌ Erreur chargement image:", e);
-                    console.error("URL tentée:", imageUrl);
-                    
                     e.target.onerror = null;
                     e.target.style.display = 'none';
                     
-                    // Afficher un message d'erreur avec l'URL pour debug
                     const parent = e.target.parentNode;
                     const fallbackDiv = document.createElement('div');
                     fallbackDiv.className = 'text-center py-6 px-4';
@@ -439,14 +709,9 @@ const AdminDashboard = () => {
                           <line x1="12" y1="16" x2="12.01" y2="16"></line>
                         </svg>
                         <p class="text-red-600 mt-2 font-medium">Impossible de charger l'image</p>
-                        <p class="text-gray-500 text-xs mt-2 break-all">${imageUrl}</p>
-                        <p class="text-gray-400 text-xs mt-1">Vérifiez que le fichier existe</p>
                       </div>
                     `;
                     parent.appendChild(fallbackDiv);
-                  }}
-                  onLoad={() => {
-                    console.log("✅ Image chargée avec succès:", imageUrl);
                   }}
                 />
               </div>
@@ -463,7 +728,7 @@ const AdminDashboard = () => {
                 </a>
                 <a 
                   href={imageUrl}
-                  download={`carte_fiscale_${user.nomBoutique || 'magasin'}.jpg`}
+                  download={`carte_fiscale_${user.nomMagasin || 'magasin'}.jpg`}
                   className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-600 text-white rounded-lg text-sm hover:bg-green-700 transition-colors"
                 >
                   <Download size={16} />
@@ -476,7 +741,6 @@ const AdminDashboard = () => {
       );
     };
 
-    // Informations de base
     const InfoCard = ({ icon: Icon, title, children }) => (
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-md transition-shadow">
         <div className="bg-gray-50 px-4 py-3 border-b border-gray-200 flex items-center gap-2">
@@ -485,9 +749,7 @@ const AdminDashboard = () => {
           </div>
           <h3 className="font-semibold text-gray-800">{title}</h3>
         </div>
-        <div className="p-4">
-          {children}
-        </div>
+        <div className="p-4">{children}</div>
       </div>
     );
 
@@ -504,7 +766,6 @@ const AdminDashboard = () => {
     return (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
         <div className="bg-gray-50 rounded-xl w-full max-w-4xl max-h-[90vh] overflow-hidden shadow-2xl">
-          {/* En-tête */}
           <div className="sticky top-0 bg-white border-b px-6 py-4 flex justify-between items-center">
             <div>
               <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
@@ -522,20 +783,14 @@ const AdminDashboard = () => {
                 </span>
               </div>
             </div>
-            <button 
-              onClick={onClose} 
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-            >
+            <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
               <X size={20} className="text-gray-500" />
             </button>
           </div>
           
-          {/* Corps du modal avec scroll */}
           <div className="p-6 overflow-y-auto" style={{ maxHeight: 'calc(90vh - 80px)' }}>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Colonne de gauche */}
               <div className="space-y-6">
-                {/* Informations personnelles */}
                 <InfoCard icon={User} title="Informations personnelles">
                   <InfoRow 
                     label="Nom complet" 
@@ -545,25 +800,15 @@ const AdminDashboard = () => {
                     icon={User}
                   />
                   <InfoRow label="Email" value={user.email} icon={Mail} />
-                  <InfoRow 
-                    label="Téléphone" 
-                    value={user.telephone || user.telephoneMagasin || 'Non renseigné'} 
-                    icon={Phone} 
-                  />
+                  <InfoRow label="Téléphone" value={user.telephone || user.telephoneMagasin || 'Non renseigné'} icon={Phone} />
                 </InfoCard>
 
-                {/* Adresse */}
                 {(user.adresse || user.adresseMagasin) && (
                   <InfoCard icon={MapPin} title="Adresse">
-                    <InfoRow 
-                      label="Adresse" 
-                      value={user.adresse || user.adresseMagasin} 
-                      icon={MapPin}
-                    />
+                    <InfoRow label="Adresse" value={user.adresse || user.adresseMagasin} icon={MapPin} />
                   </InfoCard>
                 )}
 
-                {/* Statut */}
                 <InfoCard icon={CheckSquare} title="Statut du compte">
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
@@ -590,76 +835,52 @@ const AdminDashboard = () => {
                 </InfoCard>
               </div>
 
-              {/* Colonne de droite */}
               <div className="space-y-6">
-                {/* Informations spécifiques selon le type */}
                 {user.type === 'medecin' && (
-                  <InfoCard icon={Briefcase} title="Informations professionnelles">
-                    <InfoRow label="Spécialité" value={user.specialite} />
-                    <InfoRow label="Adresse cabinet" value={user.adresseCabinet} />
-                    <InfoRow label="Téléphone cabinet" value={user.telephoneCabinet} />
-                    {user.numeroProfessionnel && (
-                      <InfoRow label="N° professionnel" value={user.numeroProfessionnel} />
-                    )}
-                  </InfoCard>
+                  <>
+                    <InfoCard icon={Briefcase} title="Informations professionnelles">
+                      <InfoRow label="Spécialité" value={user.specialite} />
+                      <InfoRow label="Adresse cabinet" value={user.adresseCabinet} />
+                      <InfoRow label="Téléphone cabinet" value={user.telephoneCabinet} />
+                    </InfoCard>
+                    
+                    {/* ✅ AJOUT : Section vérification annuaire */}
+                    <div className="mt-4">
+                      {getAnnuaireMessage(user)}
+                    </div>
+                  </>
                 )}
 
                 {user.type === 'magasin' && (
                   <>
                     <InfoCard icon={Store} title="Informations boutique">
-                      <InfoRow label="Nom boutique" value={user.nomBoutique} />
-                      <InfoRow label="Type magasin" value={user.typeMagasin} />
+                      <InfoRow label="Nom boutique" value={user.nomMagasin} />
                       <InfoRow label="Produits actifs" value={user.produitsActifs?.toString() || '0'} />
                     </InfoCard>
-
-                    {/* Carte fiscale - Version corrigée */}
                     {renderCarteFiscale()}
                   </>
                 )}
 
-                {/* Dates importantes */}
                 <InfoCard icon={Calendar} title="Dates importantes">
                   <InfoRow label="Date d'inscription" value={formatDate(user.dateInscription)} />
                   <InfoRow label="Créé le" value={formatDate(user.createdAt)} />
                   <InfoRow label="Mis à jour le" value={formatDate(user.updatedAt)} />
-                  {user.expirationOTP && (
-                    <InfoRow label="Expiration OTP" value={formatDate(user.expirationOTP)} />
-                  )}
                 </InfoCard>
-
-                {/* Description et site web */}
-                {(user.description || user.siteWeb) && (
-                  <InfoCard icon={Tag} title="Informations supplémentaires">
-                    {user.description && (
-                      <InfoRow label="Description" value={user.description} />
-                    )}
-                    {user.siteWeb && (
-                      <InfoRow label="Site web" value={user.siteWeb} />
-                    )}
-                  </InfoCard>
-                )}
               </div>
             </div>
 
-            {/* Actions en bas */}
             <div className="mt-6 flex justify-end gap-3">
               {user.estVerifie && !user.estAccepte && user.statut !== 'refuse' && (
                 <>
                   <button
-                    onClick={() => {
-                      handleActiver(user._id, user.type);
-                      onClose();
-                    }}
+                    onClick={() => { handleActiver(user._id, user.type); onClose(); }}
                     className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
                   >
                     <CheckCircle size={18} />
                     <span>Activer ce compte</span>
                   </button>
                   <button
-                    onClick={() => {
-                      handleRejeter(user._id, user.type);
-                      onClose();
-                    }}
+                    onClick={() => { handleRejeter(user._id, user.type); onClose(); }}
                     className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
                   >
                     <XCircle size={18} />
@@ -667,10 +888,7 @@ const AdminDashboard = () => {
                   </button>
                 </>
               )}
-              <button
-                onClick={onClose}
-                className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors"
-              >
+              <button onClick={onClose} className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 transition-colors">
                 Fermer
               </button>
             </div>
@@ -679,14 +897,6 @@ const AdminDashboard = () => {
       </div>
     );
   };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-3 border-blue-600 border-t-transparent"></div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-gray-100 flex relative">
@@ -719,14 +929,32 @@ const AdminDashboard = () => {
             className={`w-full flex items-center px-4 py-2.5 ${activeTab === 'medecins' ? 'bg-blue-50 text-blue-600 border-r-3 border-blue-600' : 'text-gray-600 hover:bg-gray-50'}`}>
             <Stethoscope size={18} />
             {sidebarOpen && <span className="ml-3 flex-1 text-left text-sm">Médecins</span>}
-            {sidebarOpen && <span className="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full text-xs">{safeUsers.medecins.length}</span>}
+            {sidebarOpen && (
+              <span className="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full text-xs">
+                {safeUsers.medecins.length}
+                {pendingRequests.medecins > 0 && (
+                  <span className="ml-1 bg-yellow-500 text-white px-1 rounded-full text-xs">
+                    {pendingRequests.medecins}
+                  </span>
+                )}
+              </span>
+            )}
           </button>
           
           <button onClick={() => { setActiveTab('magasins'); setMobileSidebarOpen(false); }}
             className={`w-full flex items-center px-4 py-2.5 ${activeTab === 'magasins' ? 'bg-blue-50 text-blue-600 border-r-3 border-blue-600' : 'text-gray-600 hover:bg-gray-50'}`}>
             <Store size={18} />
             {sidebarOpen && <span className="ml-3 flex-1 text-left text-sm">Magasins</span>}
-            {sidebarOpen && <span className="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full text-xs">{safeUsers.magasins.length}</span>}
+            {sidebarOpen && (
+              <span className="bg-gray-200 text-gray-600 px-1.5 py-0.5 rounded-full text-xs">
+                {safeUsers.magasins.length}
+                {pendingRequests.magasins > 0 && (
+                  <span className="ml-1 bg-yellow-500 text-white px-1 rounded-full text-xs">
+                    {pendingRequests.magasins}
+                  </span>
+                )}
+              </span>
+            )}
           </button>
           
           <button onClick={() => { setActiveTab('personnes'); setMobileSidebarOpen(false); }}
@@ -773,6 +1001,8 @@ const AdminDashboard = () => {
             <h1 className="text-lg sm:text-xl font-bold text-gray-800">Dashboard Admin</h1>
           </div>
           <div className="flex gap-1 sm:gap-2">
+            <NotificationBell />
+            
             <button onClick={rafraichir} className="p-1.5 sm:p-2 hover:bg-gray-100 rounded">
               <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
             </button>
@@ -814,6 +1044,11 @@ const AdminDashboard = () => {
               </h2>
               <span className="px-2 py-0.5 bg-blue-100 text-blue-600 rounded-full text-xs">
                 {filteredUsers.length} utilisateur(s)
+                {activeTab === 'tous' && pendingRequests.total > 0 && (
+                  <span className="ml-1 bg-yellow-500 text-white px-1.5 py-0.5 rounded-full text-xs">
+                    {pendingRequests.total} en attente
+                  </span>
+                )}
               </span>
             </div>
 

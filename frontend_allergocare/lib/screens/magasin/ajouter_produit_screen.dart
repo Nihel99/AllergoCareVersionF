@@ -1,7 +1,9 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../services/magasin_service.dart';
 import '../../models/allergie.dart';
 
@@ -18,8 +20,14 @@ class _AjouterProduitScreenState extends State<AjouterProduitScreen> {
   final _nomController = TextEditingController();
   final _descriptionController = TextEditingController();
   final _prixController = TextEditingController();
+  final _ingredientsController = TextEditingController();
+  
+  List<String> _ingredientsList = [];
   
   File? _imageFile;
+  Uint8List? _webImageBytes;
+  String? _webImageName;
+  
   final List<String> _categoriesSelectionnees = [];
   bool _isLoading = false;
 
@@ -42,10 +50,25 @@ class _AjouterProduitScreenState extends State<AjouterProduitScreen> {
     _nomController.dispose();
     _descriptionController.dispose();
     _prixController.dispose();
+    _ingredientsController.dispose();
     super.dispose();
   }
 
-  // Fonction pour choisir une image depuis la galerie UNIQUEMENT
+  void _ajouterIngredient() {
+    if (_ingredientsController.text.trim().isNotEmpty) {
+      setState(() {
+        _ingredientsList.add(_ingredientsController.text.trim());
+        _ingredientsController.clear();
+      });
+    }
+  }
+
+  void _supprimerIngredient(int index) {
+    setState(() {
+      _ingredientsList.removeAt(index);
+    });
+  }
+
   Future<void> _choisirImage() async {
     try {
       final picker = ImagePicker();
@@ -57,77 +80,31 @@ class _AjouterProduitScreenState extends State<AjouterProduitScreen> {
       );
       
       if (pickedFile != null) {
-        setState(() {
-          _imageFile = File(pickedFile.path);
-        });
+        if (kIsWeb) {
+          final bytes = await pickedFile.readAsBytes();
+          setState(() {
+            _webImageBytes = bytes;
+            _webImageName = pickedFile.name;
+          });
+        } else {
+          setState(() {
+            _imageFile = File(pickedFile.path);
+          });
+        }
         
-        _showMessage("🖼️ Image sélectionnée avec succès !", const Color(0xFF4CAF86));
+        _showMessage("🖼️ Image sélectionnée", const Color(0xFF4CAF86));
       }
     } catch (e) {
-      print("Erreur galerie: $e");
       _showMessage("❌ Erreur lors de la sélection", Colors.red);
     }
   }
 
-  // Afficher un menu de choix (uniquement galerie maintenant)
-  void _showImageSourceDialog() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (BuildContext context) {
-        return SafeArea(
-          child: Wrap(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  children: [
-                    Text(
-                      "Choisir une photo",
-                      style: GoogleFonts.poppins(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF4CAF86),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    const Divider(),
-                    // Option UNIQUEMENT galerie (supprimé caméra)
-                    ListTile(
-                      leading: const Icon(Icons.photo_library, color: Color(0xFF50A5D5)),
-                      title: Text(
-                        "Choisir depuis la galerie",
-                        style: GoogleFonts.poppins(),
-                      ),
-                      onTap: () {
-                        Navigator.pop(context);
-                        _choisirImage();
-                      },
-                    ),
-                    if (_imageFile != null) ...[
-                      const Divider(),
-                      ListTile(
-                        leading: const Icon(Icons.delete, color: Colors.red),
-                        title: Text(
-                          "Supprimer la photo",
-                          style: GoogleFonts.poppins(color: Colors.red),
-                        ),
-                        onTap: () {
-                          setState(() => _imageFile = null);
-                          Navigator.pop(context);
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  void _supprimerImage() {
+    setState(() {
+      _imageFile = null;
+      _webImageBytes = null;
+      _webImageName = null;
+    });
   }
 
   void _ajouterCategorie(String categorie) {
@@ -160,34 +137,51 @@ class _AjouterProduitScreenState extends State<AjouterProduitScreen> {
     if (!_formKey.currentState!.validate()) return;
     
     if (_categoriesSelectionnees.isEmpty) {
-      _showMessage("Veuillez sélectionner au moins une catégorie", Colors.orange);
+      _showMessage("Sélectionnez au moins une catégorie", Colors.orange);
       return;
     }
 
-    if (_imageFile == null) {
-      _showMessage("Veuillez ajouter une photo du produit", Colors.orange);
+    bool hasImage = (kIsWeb && _webImageBytes != null) || (!kIsWeb && _imageFile != null);
+    if (!hasImage) {
+      _showMessage("Ajoutez une photo du produit", Colors.orange);
       return;
     }
 
     setState(() => _isLoading = true);
 
     try {
-      final resultat = await _magasinService.ajouterProduit(
-        nom: _nomController.text.trim(),
-        description: _descriptionController.text.trim(),
-        prix: double.parse(_prixController.text.trim()),
-        categories: _categoriesSelectionnees,
-        magasinId: widget.magasinId,
-        photo: _imageFile,
-      );
+      Map<String, dynamic>? resultat;
+      
+      if (kIsWeb) {
+        resultat = await _magasinService.ajouterProduitWeb(
+          nom: _nomController.text.trim(),
+          description: _descriptionController.text.trim(),
+          ingredients: _ingredientsList,
+          prix: double.parse(_prixController.text.trim()),
+          categories: _categoriesSelectionnees,
+          magasinId: widget.magasinId,
+          imageBytes: _webImageBytes!,
+          imageName: _webImageName ?? 'produit.jpg',
+        );
+      } else {
+        resultat = await _magasinService.ajouterProduit(
+          nom: _nomController.text.trim(),
+          description: _descriptionController.text.trim(),
+          ingredients: _ingredientsList,
+          prix: double.parse(_prixController.text.trim()),
+          categories: _categoriesSelectionnees,
+          magasinId: widget.magasinId,
+          photo: _imageFile,
+        );
+      }
 
       setState(() => _isLoading = false);
 
       if (resultat != null && resultat['success'] == true) {
-        _showMessage("✅ Produit ajouté avec succès !", const Color(0xFF4CAF86));
+        _showMessage("✅ Produit ajouté !", const Color(0xFF4CAF86));
         Navigator.pop(context, true);
       } else {
-        _showMessage(resultat?['message'] ?? "❌ Erreur lors de l'ajout", Colors.red);
+        _showMessage(resultat?['message'] ?? "❌ Erreur", Colors.red);
       }
     } catch (e) {
       setState(() => _isLoading = false);
@@ -223,374 +217,415 @@ class _AjouterProduitScreenState extends State<AjouterProduitScreen> {
         backgroundColor: const Color(0xFF4CAF86),
         foregroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Section Photo (modifiée - sans caméra)
-              _buildPhotoSection(),
-
-              const SizedBox(height: 25),
-
-              // Nom du produit
-              _buildLabel("Nom du produit"),
-              const SizedBox(height: 5),
-              _buildTextField(
-                controller: _nomController,
-                validator: (v) => v?.isEmpty ?? true ? "Le nom est requis" : null,
-              ),
-
-              const SizedBox(height: 20),
-
-              // Prix du produit
-              _buildLabel("Prix (TND)"),
-              const SizedBox(height: 5),
-              _buildTextField(
-                controller: _prixController,
-                keyboardType: TextInputType.number,
-                hint: "0.000",
-                prefix: const Text("TND "),
-                validator: (v) {
-                  if (v?.isEmpty ?? true) return "Le prix est requis";
-                  final prix = double.tryParse(v!);
-                  if (prix == null) return "Prix invalide";
-                  if (prix <= 0) return "Le prix doit être positif";
-                  return null;
-                },
-              ),
-
-              const SizedBox(height: 20),
-
-              // Catégories
-              _buildLabel("Catégories"),
-              const SizedBox(height: 5),
-              
-              _buildCategoriesDropdown(),
-
-              const SizedBox(height: 10),
-
-              // Affichage des catégories sélectionnées
-              ..._categoriesParGroupe.entries.map((entry) {
-                final groupe = entry.key;
-                final categories = entry.value;
-                
-                final hasSelectedInGroup = categories.any(
-                  (cat) => _categoriesSelectionnees.contains(cat['nom'])
-                );
-                
-                if (!hasSelectedInGroup) return const SizedBox.shrink();
-                
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      body: _isLoading 
+        ? const Center(child: CircularProgressIndicator(color: Color(0xFF4CAF86)))
+        : SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildPhotoSection(),
+                  const SizedBox(height: 25),
+                  _buildTextField(
+                    controller: _nomController,
+                    label: "Nom du produit",
+                    validator: (v) => v?.isEmpty ?? true ? "Le nom est requis" : null,
+                  ),
+                  const SizedBox(height: 20),
+                  _buildTextField(
+                    controller: _prixController,
+                    label: "Prix (TND)",
+                    keyboardType: TextInputType.number,
+                    hint: "0.000",
+                    prefix: "TND ",
+                    validator: (v) {
+                      if (v?.isEmpty ?? true) return "Le prix est requis";
+                      final prix = double.tryParse(v!);
+                      if (prix == null) return "Prix invalide";
+                      if (prix <= 0) return "Le prix doit être positif";
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 20),
+                  _buildIngredientsSection(),
+                  const SizedBox(height: 20),
+                  _buildCategoriesSection(),
+                  const SizedBox(height: 20),
+                  _buildTextField(
+                    controller: _descriptionController,
+                    label: "Description",
+                    maxLines: 4,
+                    hint: "Décrivez votre produit...",
+                    validator: (v) => v?.isEmpty ?? true ? "La description est requise" : null,
+                  ),
+                  const SizedBox(height: 30),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 55,
+                    child: ElevatedButton(
+                      onPressed: _soumettre,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF4CAF86),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(15),
+                        ),
+                      ),
                       child: Text(
-                        groupe,
+                        "Créer le produit",
                         style: GoogleFonts.poppins(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.grey[600],
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
                     ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: categories.where((cat) => 
-                        _categoriesSelectionnees.contains(cat['nom'])
-                      ).map((cat) {
-                        return Chip(
-                          label: Text("${cat['icone']} ${cat['nom']}"),
-                          labelStyle: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontSize: 12,
-                          ),
-                          backgroundColor: const Color(0xFF4CAF86),
-                          deleteIcon: const Icon(Icons.close, size: 18, color: Colors.white),
-                          onDeleted: () => _retirerCategorie(cat['nom'] as String),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                );
-              }),
-
-              const SizedBox(height: 20),
-
-              // Description
-              _buildLabel("Description"),
-              const SizedBox(height: 5),
-              _buildTextField(
-                controller: _descriptionController,
-                maxLines: 4,
-                hint: "Décrivez votre produit (ingrédients, caractéristiques...)",
-                validator: (v) => v?.isEmpty ?? true ? "La description est requise" : null,
+                  ),
+                ],
               ),
-
-              const SizedBox(height: 30),
-
-              // Bouton Créer
-              _buildSubmitButton(),
-            ],
+            ),
           ),
-        ),
-      ),
     );
   }
+
   Widget _buildPhotoSection() {
+    bool hasImage = (kIsWeb && _webImageBytes != null) || (!kIsWeb && _imageFile != null);
+    
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              "Photo du produit",
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: Colors.black87,
-              ),
-            ),
-            if (_imageFile != null)
-              TextButton.icon(
-                onPressed: () => setState(() => _imageFile = null),
-                icon: const Icon(Icons.delete_outline, size: 16, color: Colors.red),
-                label: Text(
-                  "Supprimer",
-                  style: GoogleFonts.poppins(
-                    color: Colors.red,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-          ],
+        Text(
+          "Photo du produit",
+          style: GoogleFonts.poppins(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: Colors.black87,
+          ),
         ),
         const SizedBox(height: 10),
         GestureDetector(
           onTap: _showImageSourceDialog,
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(20),
+            height: 200,
             decoration: BoxDecoration(
               color: const Color(0xFFF8F9FA),
               borderRadius: BorderRadius.circular(15),
               border: Border.all(
-                color: _imageFile == null ? Colors.grey[200]! : const Color(0xFF4CAF86),
-                width: _imageFile == null ? 1 : 2,
+                color: hasImage ? const Color(0xFF4CAF86) : Colors.grey[200]!,
+                width: hasImage ? 2 : 1,
               ),
             ),
-            child: Column(
-              children: [
-                if (_imageFile != null)
-                  Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Container(
-                        height: 180,
-                        width: double.infinity,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          image: DecorationImage(
-                            image: FileImage(_imageFile!),
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 10,
-                        right: 10,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF4CAF86),
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withOpacity(0.2),
-                                blurRadius: 5,
-                              ),
-                            ],
-                          ),
-                          child: IconButton(
-                            icon: const Icon(Icons.edit, color: Colors.white),
-                            onPressed: _showImageSourceDialog,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Container(
-                    height: 120,
-                    width: 120,
-                    decoration: BoxDecoration(
-                      color: Colors.grey[200],
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.image_outlined,
-                          size: 40,
-                          color: Colors.grey[400],
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          "Aucune photo",
-                          style: GoogleFonts.poppins(
-                            fontSize: 12,
-                            color: Colors.grey[500],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                
-                const SizedBox(height: 15),
-                
-                ElevatedButton.icon(
-                  onPressed: _showImageSourceDialog,
-                  icon: const Icon(Icons.photo_library_outlined, size: 18),
-                  label: Text(
-                    _imageFile == null ? "Ajouter une photo" : "Changer la photo",
-                    style: GoogleFonts.poppins(fontSize: 14),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4CAF86),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 12,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            child: hasImage ? _buildImagePreview() : _buildImagePlaceholder(),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildLabel(String text) {
-    return Text(
-      text,
-      style: GoogleFonts.poppins(
-        fontSize: 14,
-        fontWeight: FontWeight.w600,
-        color: Colors.grey[700],
+  Widget _buildImagePreview() {
+    if (kIsWeb && _webImageBytes != null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Image.memory(
+              _webImageBytes!,
+              fit: BoxFit.cover,
+            ),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.red,
+                shape: BoxShape.circle,
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white, size: 16),
+                onPressed: _supprimerImage,
+              ),
+            ),
+          ),
+        ],
+      );
+    } else if (!kIsWeb && _imageFile != null) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Image.file(
+              _imageFile!,
+              fit: BoxFit.cover,
+            ),
+          ),
+          Positioned(
+            top: 8,
+            right: 8,
+            child: Container(
+              decoration: BoxDecoration(
+                color: Colors.red,
+                shape: BoxShape.circle,
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.close, color: Colors.white, size: 16),
+                onPressed: _supprimerImage,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return const SizedBox();
+  }
+
+  Widget _buildImagePlaceholder() {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          Icons.add_photo_alternate_outlined,
+          size: 50,
+          color: Colors.grey[400],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          "Touchez pour ajouter une photo",
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            color: Colors.grey[500],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _showImageSourceDialog() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library, color: Color(0xFF50A5D5)),
+              title: Text("Choisir depuis la galerie", style: GoogleFonts.poppins()),
+              onTap: () {
+                Navigator.pop(context);
+                _choisirImage();
+              },
+            ),
+            if (_imageFile != null || _webImageBytes != null)
+              ListTile(
+                leading: const Icon(Icons.delete, color: Colors.red),
+                title: Text("Supprimer la photo", style: GoogleFonts.poppins(color: Colors.red)),
+                onTap: () {
+                  _supprimerImage();
+                  Navigator.pop(context);
+                },
+              ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildTextField({
     required TextEditingController controller,
+    required String label,
     int? maxLines,
     TextInputType? keyboardType,
-    Widget? prefix,
     String? hint,
+    String? prefix,
     required String? Function(String?) validator,
   }) {
-    return TextFormField(
-      controller: controller,
-      style: GoogleFonts.poppins(fontSize: 15),
-      maxLines: maxLines ?? 1,
-      keyboardType: keyboardType,
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: GoogleFonts.poppins(color: Colors.grey[400]),
-        prefix: prefix,
-        filled: true,
-        fillColor: const Color(0xFFF8F9FA),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: Color(0xFF4CAF86), width: 2),
-        ),
-      ),
-      validator: validator,
-    );
-  }
-
-  Widget _buildCategoriesDropdown() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 15),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8F9FA),
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: DropdownButtonFormField<String>(
-        value: null,
-        hint: Text(
-          "Sélectionnez une catégorie",
-          style: GoogleFonts.poppins(color: Colors.grey[400]),
-        ),
-        items: _categoriesDisponibles.map<DropdownMenuItem<String>>((cat) {
-          return DropdownMenuItem<String>(
-            value: cat['nom'] as String,
-            child: Text(
-              "${cat['icone']} ${cat['nom']}",
-              style: GoogleFonts.poppins(),
-            ),
-          );
-        }).toList(),
-        onChanged: (String? value) {
-          if (value != null) {
-            _ajouterCategorie(value);
-          }
-        },
-        decoration: const InputDecoration(
-          border: InputBorder.none,
-        ),
-        icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF4CAF86)),
-        dropdownColor: Colors.white,
-      ),
-    );
-  }
-
-  Widget _buildSubmitButton() {
-    return SizedBox(
-      width: double.infinity,
-      height: 55,
-      child: ElevatedButton(
-        onPressed: _isLoading ? null : _soumettre,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF4CAF86),
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(15),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey[700],
           ),
-          elevation: 0,
         ),
-        child: _isLoading
-          ? const CircularProgressIndicator(color: Colors.white)
-          : Text(
-              "Créer le produit",
-              style: GoogleFonts.poppins(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+        const SizedBox(height: 5),
+        TextFormField(
+          controller: controller,
+          style: GoogleFonts.poppins(fontSize: 15),
+          maxLines: maxLines ?? 1,
+          keyboardType: keyboardType,
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: GoogleFonts.poppins(color: Colors.grey[400]),
+            prefixText: prefix,
+            filled: true,
+            fillColor: const Color(0xFFF8F9FA),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(15),
+              borderSide: const BorderSide(color: Color(0xFF4CAF86), width: 2),
+            ),
+          ),
+          validator: validator,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildIngredientsSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "Ingrédients",
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey[700],
+          ),
+        ),
+        const SizedBox(height: 5),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
+                controller: _ingredientsController,
+                style: GoogleFonts.poppins(fontSize: 15),
+                decoration: InputDecoration(
+                  hintText: "Ex: Farine, Sucre, Œufs...",
+                  hintStyle: GoogleFonts.poppins(color: Colors.grey[400]),
+                  filled: true,
+                  fillColor: const Color(0xFFF8F9FA),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(15),
+                    borderSide: const BorderSide(color: Color(0xFF4CAF86), width: 2),
+                  ),
+                ),
               ),
             ),
-      ),
+            const SizedBox(width: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF4CAF86),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: IconButton(
+                icon: const Icon(Icons.add, color: Colors.white),
+                onPressed: _ajouterIngredient,
+              ),
+            ),
+          ],
+        ),
+        if (_ingredientsList.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: List.generate(_ingredientsList.length, (index) {
+              return Chip(
+                label: Text(_ingredientsList[index]),
+                labelStyle: GoogleFonts.poppins(color: Colors.white, fontSize: 12),
+                backgroundColor: const Color(0xFF50A5D5),
+                deleteIcon: const Icon(Icons.close, size: 16, color: Colors.white),
+                onDeleted: () => _supprimerIngredient(index),
+              );
+            }),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildCategoriesSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          "Catégories",
+          style: GoogleFonts.poppins(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: Colors.grey[700],
+          ),
+        ),
+        const SizedBox(height: 5),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8F9FA),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: DropdownButtonFormField<String>(
+            value: null,
+            hint: Text("Sélectionnez une catégorie", style: GoogleFonts.poppins(color: Colors.grey[400])),
+            items: _categoriesDisponibles.map<DropdownMenuItem<String>>((cat) {
+              return DropdownMenuItem<String>(
+                value: cat['nom'] as String,
+                child: Text("${cat['icone']} ${cat['nom']}", style: GoogleFonts.poppins()),
+              );
+            }).toList(),
+            onChanged: (value) {
+              if (value != null) _ajouterCategorie(value);
+            },
+            decoration: const InputDecoration(border: InputBorder.none),
+            icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF4CAF86)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ..._categoriesParGroupe.entries.map((entry) {
+          final categoriesInGroup = entry.value.where((cat) => 
+            _categoriesSelectionnees.contains(cat['nom'])
+          ).toList();
+          
+          if (categoriesInGroup.isEmpty) return const SizedBox();
+          
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(
+                  entry.key,
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey[600],
+                  ),
+                ),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: categoriesInGroup.map((cat) {
+                  return Chip(
+                    label: Text("${cat['icone']} ${cat['nom']}"),
+                    labelStyle: GoogleFonts.poppins(color: Colors.white, fontSize: 12),
+                    backgroundColor: const Color(0xFF4CAF86),
+                    deleteIcon: const Icon(Icons.close, size: 18, color: Colors.white),
+                    onDeleted: () => _retirerCategorie(cat['nom']),
+                  );
+                }).toList(),
+              ),
+            ],
+          );
+        }),
+      ],
     );
   }
 }

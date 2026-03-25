@@ -3,11 +3,10 @@ class Magasin {
   final String nomresponsable;
   final String prenomresponsable;
   final String email;
-  final String nomMagasin; // Changé de nomBoutique à nomMagasin
-  final String typeMagasin;
-  final String adresseMagasin;
+  final String nomMagasin;
+  final String adresseMapUrl;
   final String telephoneMagasin;
-  final String emailMagasin; // Nouveau champ
+  final String? emailMagasin;
   final int produitsActifs;
   final String? logoUrl;
   final DateTime dateInscription;
@@ -21,10 +20,9 @@ class Magasin {
     required this.prenomresponsable,
     required this.email,
     required this.nomMagasin,
-    required this.typeMagasin,
-    required this.adresseMagasin,
+    required this.adresseMapUrl,
     required this.telephoneMagasin,
-    required this.emailMagasin,
+    this.emailMagasin,
     required this.produitsActifs,
     this.logoUrl,
     required this.dateInscription,
@@ -35,15 +33,14 @@ class Magasin {
 
   factory Magasin.fromJson(Map<String, dynamic> json) {
     return Magasin(
-      id: json['_id'] ?? '',
+      id: json['_id'] ?? json['id'] ?? '',
       nomresponsable: json['nomresponsable'] ?? '',
       prenomresponsable: json['prenomresponsable'] ?? '',
       email: json['email'] ?? '',
-      nomMagasin: json['nomMagasin'] ?? json['nomBoutique'] ?? '', // Compatibilité avec anciennes données
-      typeMagasin: json['typeMagasin'] ?? '',
-      adresseMagasin: json['adresseMagasin'] ?? '',
+      nomMagasin: json['nomMagasin'] ?? json['nomBoutique'] ?? '',
+      adresseMapUrl: json['adresseMapUrl'] ?? json['lienLocalisation'] ?? '',
       telephoneMagasin: json['telephoneMagasin'] ?? '',
-      emailMagasin: json['emailMagasin'] ?? json['email'] ?? '', // Fallback sur email principal
+      emailMagasin: json['emailMagasin'],
       produitsActifs: json['produitsActifs'] ?? 0,
       logoUrl: json['logoUrl'],
       dateInscription: json['dateInscription'] != null 
@@ -55,16 +52,12 @@ class Magasin {
     );
   }
 
-  Map<String, dynamic> toJson() {
-    return {
-      'nomresponsable': nomresponsable,
-      'prenomresponsable': prenomresponsable,
-      'email': email,
-      'nomMagasin': nomMagasin,
-      'typeMagasin': typeMagasin,
-      'adresseMagasin': adresseMagasin,
-      'telephoneMagasin': telephoneMagasin,
-      'emailMagasin': emailMagasin,
-    };
+  String get nomCompletResponsable => '$prenomresponsable $nomresponsable';
+  
+  String get initiales {
+    if (nomMagasin.isNotEmpty) {
+      return nomMagasin[0].toUpperCase();
+    }
+    return 'M';
   }
 }

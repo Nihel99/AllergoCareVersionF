@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
@@ -14,52 +13,34 @@ const connectDB = async () => {
     }
 };
 
-const verifierAdmin = async () => {
+const listerAdmins = async () => {
     try {
         const connected = await connectDB();
         if (!connected) process.exit(1);
 
-        const email = 'saroura@gmail.com';
-        const motDePasse = 'saroura123';
+        const admins = await mongoose.connection.db.collection('admins').find({}).toArray();
 
-        console.log('\n🔍 RECHERCHE DE L\'ADMIN...\n');
+        console.log('\n' + '='.repeat(70));
+        console.log('📋 LISTE DE TOUS LES ADMINISTRATEURS');
+        console.log('='.repeat(70));
         
-        // Chercher l'admin
-        const admin = await mongoose.connection.db.collection('admins').findOne({ 
-            email: email 
-        });
-
-        if (!admin) {
-            console.log('❌ ADMIN NON TROUVÉ !');
-            console.log('📧 Email recherché:', email);
-            process.exit(1);
-        }
-
-        console.log('✅ ADMIN TROUVÉ !\n');
-        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-        console.log('📧 Email:', admin.email);
-        console.log('👤 Nom:', admin.nom);
-        console.log('🆔 ID:', admin._id);
-        console.log('🔑 Mot de passe (hashé):', admin.motDePasse);
-        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-
-        // Tester le mot de passe
-        const motDePasseValide = await bcrypt.compare(motDePasse, admin.motDePasse);
-        
-        if (motDePasseValide) {
-            console.log('✅ MOT DE PASSE CORRECT !');
-            console.log('   Vous pouvez vous connecter avec:');
-            console.log('   📧 Email:', email);
-            console.log('   🔑 Mot de passe:', motDePasse);
+        if (admins.length === 0) {
+            console.log('   Aucun administrateur trouvé');
         } else {
-            console.log('❌ MOT DE PASSE INCORRECT !');
-            console.log('   Le mot de passe stocké ne correspond pas à:', motDePasse);
-            
-            // Créer un nouveau hash pour vérifier
-            const salt = await bcrypt.genSalt(10);
-            const nouveauHash = await bcrypt.hash(motDePasse, salt);
-            console.log('\n📝 Nouveau hash qui serait créé:', nouveauHash);
+            admins.forEach((admin, index) => {
+                console.log(`\n👤 ADMIN ${index + 1}:`);
+                console.log(`   ID        : ${admin._id}`);
+                console.log(`   Nom       : ${admin.nom}`);
+                console.log(`   Email     : ${admin.email}`);
+                console.log(`   Rôle      : ${admin.role}`);
+                console.log(`   Date      : ${admin.dateCreation?.toLocaleString() || 'Non définie'}`);
+                console.log(`   Dernière connexion : ${admin.derniereConnexion?.toLocaleString() || 'Jamais'}`);
+            });
         }
+
+        console.log('\n' + '='.repeat(70));
+        console.log(`📊 TOTAL: ${admins.length} administrateur(s)`);
+        console.log('='.repeat(70));
 
         process.exit(0);
 
@@ -69,4 +50,4 @@ const verifierAdmin = async () => {
     }
 };
 
-verifierAdmin();
+listerAdmins();
