@@ -729,6 +729,76 @@ exports.verifierMedecinParEmail = async (req, res) => {
     }
 };
 
+// --- RÉCUPÉRER PROFIL COMPLET PAR EMAIL ---
+exports.getProfilComplet = async (req, res) => {
+    try {
+        const { email } = req.params;
+        const decodedEmail = decodeURIComponent(email);
+
+        let utilisateur = await PersonneAllergique.findOne({ email: decodedEmail });
+        let type = 'personneAllergique';
+        if (!utilisateur) {
+            utilisateur = await Medecin.findOne({ email: decodedEmail });
+            type = 'medecin';
+        }
+        if (!utilisateur) {
+            utilisateur = await Magasin.findOne({ email: decodedEmail });
+            type = 'magasin';
+        }
+
+        if (!utilisateur) {
+            return res.status(404).json({ succes: false, message: 'Utilisateur non trouvé' });
+        }
+
+        const utilisateurObject = utilisateur.toObject();
+        delete utilisateurObject.motDePasse;
+
+        res.status(200).json({ succes: true, type, utilisateur: utilisateurObject });
+    } catch (error) {
+        console.error('Erreur récupération profil complet:', error);
+        res.status(500).json({ succes: false, message: 'Erreur serveur' });
+    }
+};
+
+// --- METTRE À JOUR ALLERGIES ---
+exports.mettreAJourAllergies = async (req, res) => {
+    try {
+        const { email, allergies } = req.body;
+
+        if (!email || !allergies || !Array.isArray(allergies)) {
+            return res.status(400).json({ 
+                succes: false, 
+                message: "Email et tableau d'allergies requis" 
+            });
+        }
+
+        const utilisateur = await PersonneAllergique.findOne({ email });
+        if (!utilisateur) {
+            return res.status(404).json({ 
+                succes: false, 
+                message: "Utilisateur non trouvé" 
+            });
+        }
+
+        // Convertir en minuscules et mettre à jour
+        utilisateur.allergies = allergies.map(a => a.toLowerCase());
+        await utilisateur.save();
+
+        res.status(200).json({ 
+            succes: true, 
+            message: "✅ Allergies mises à jour avec succès",
+            allergies: utilisateur.allergies
+        });
+
+    } catch (error) {
+        console.error("❌ Erreur mise à jour allergies:", error);
+        res.status(500).json({ 
+            succes: false, 
+            message: "Erreur serveur" 
+        });
+    }
+};
+
 // --- RÉCUPÉRER MÉDECINS PAR SPÉCIALITÉ ---
 exports.getMedecinsParSpecialite = async (req, res) => {
     try {

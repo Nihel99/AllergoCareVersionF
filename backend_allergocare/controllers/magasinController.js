@@ -1,6 +1,10 @@
 const Produit = require('../models/Produit');
 const Magasin = require('../models/Magasin');
 const Commentaire = require('../models/Commentaire');
+const Commande = require('../models/Commande');
+const NotificationMagasin = require('../models/NotificationMagasin');
+const NotificationUtilisateur = require('../models/NotificationUtilisateur');
+const PersonneAllergique = require('../models/PersonneAllergique');
 const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
@@ -72,6 +76,16 @@ exports.ajouterProduit = async (req, res) => {
             success: false, 
             message: "Erreur lors de l'ajout du produit"
         });
+    }
+};
+
+// Récupérer tous les produits actifs (tous magasins)
+exports.getTousLesProduits = async (req, res) => {
+    try {
+        const produits = await Produit.find({ estActif: true }).sort({ dateAjout: -1 });
+        res.status(200).json({ success: true, produits });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
     }
 };
 
@@ -478,20 +492,120 @@ exports.getCommentairesProduit = async (req, res) => {
         });
     }
 };
+// ==================== GESTION DES NOTIFICATIONS MAGASIN ====================
 
+// Récupérer les notifications d'un magasin
+exports.getNotificationsMagasin = async (req, res) => {
+    try {
+        const magasinId = req.user?.id;
+
+        if (!magasinId) {
+            return res.status(400).json({
+                success: false,
+                message: "ID du magasin requis"
+            });
+        }
+
+        const notifications = await NotificationMagasin.find({ magasinId })
+            .populate('utilisateurId', 'nom prenom email')
+            .populate('produitId', 'nom photoUrl')
+            .sort({ dateCreation: -1 });
+
+        res.status(200).json({
+            success: true,
+            notifications
+        });
+    } catch (error) {
+        console.error("❌ Erreur récupération notifications magasin:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la récupération des notifications"
+        });
+    }
+};
+
+// Marquer une notification comme lue
+exports.marquerNotificationLue = async (req, res) => {
+    try {
+        const { notificationId } = req.params;
+        const magasinId = req.user?.id;
+
+        if (!magasinId) {
+            return res.status(400).json({
+                success: false,
+                message: "ID du magasin requis"
+            });
+        }
+
+        const notification = await NotificationMagasin.findOneAndUpdate(
+            { _id: notificationId, magasinId: magasinId },
+            { estLue: true },
+            { new: true }
+        );
+
+        if (!notification) {
+            return res.status(404).json({
+                success: false,
+                message: "Notification non trouvée"
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            message: "Notification marquée comme lue",
+            notification
+        });
+    } catch (error) {
+        console.error("❌ Erreur marquage notification:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors du marquage de la notification"
+        });
+    }
+};
+
+// Compter les notifications non lues
+exports.compterNotificationsNonLues = async (req, res) => {
+    try {
+        const magasinId = req.user?.id;
+
+        if (!magasinId) {
+            return res.status(400).json({
+                success: false,
+                message: "ID du magasin requis"
+            });
+        }
+
+        const count = await NotificationMagasin.countDocuments({
+            magasinId: magasinId,
+            estLue: false
+        });
+
+        res.status(200).json({
+            success: true,
+            count
+        });
+    } catch (error) {
+        console.error("❌ Erreur comptage notifications:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors du comptage des notifications"
+        });
+    }
+};
 // Ajouter un commentaire à un produit
 exports.ajouterCommentaireProduit = async (req, res) => {
     try {
         const { produitId } = req.params;
         const { message, utilisateurId, utilisateurNom } = req.body;
-        
+
         if (!message || message.trim() === "") {
             return res.status(400).json({
                 success: false,
                 message: "Le message ne peut pas être vide"
             });
         }
-        
+
         const nouveauCommentaire = new Commentaire({
             referenceType: 'produit',
             referenceId: produitId,
@@ -500,9 +614,9 @@ exports.ajouterCommentaireProduit = async (req, res) => {
             message: message.trim(),
             dateCreation: new Date()
         });
-        
+
         await nouveauCommentaire.save();
-        
+
         // Mettre à jour le compteur de commentaires du produit
         const commentaireCount = await Commentaire.countDocuments({
             referenceType: 'produit',
@@ -511,7 +625,28 @@ exports.ajouterCommentaireProduit = async (req, res) => {
         await Produit.findByIdAndUpdate(produitId, {
             commentaires: commentaireCount
         });
-        
+
+        // Créer une notification pour le magasin
+        const produit = await Produit.findById(produitId);
+        if (produit && produit.magasinId) {
+            const utilisateur = await PersonneAllergique.findById(utilisateurId);
+
+            const notification = new NotificationMagasin({
+                magasinId: produit.magasinId,
+                type: 'commentaire',
+                titre: 'Nouveau commentaire',
+                message: `${utilisateurNom || 'Un utilisateur'} a commenté votre produit "${produit.nom}"`,
+                utilisateurId: utilisateurId,
+                utilisateurNom: utilisateurNom || 'Utilisateur',
+                produitId: produitId,
+                produitNom: produit.nom,
+                commentaireId: nouveauCommentaire._id
+            });
+
+            await notification.save();
+            console.log("🔔 Notification commentaire créée pour magasin:", produit.magasinId);
+        }
+
         res.status(201).json({
             success: true,
             message: "Commentaire ajouté avec succès",
@@ -538,31 +673,54 @@ exports.ajouterReponseCommentaireProduit = async (req, res) => {
                 message: "La réponse ne peut pas être vide"
             });
         }
-        
-        let commentaire;
-        
-        if (commentaireId) {
-            commentaire = await Commentaire.findById(commentaireId);
-            if (!commentaire) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Commentaire non trouvé"
-                });
-            }
-            
-            commentaire.reponse = message.trim();
-            commentaire.dateReponse = new Date();
-            await commentaire.save();
-        } else {
-            commentaire = new Commentaire({
-                referenceType: 'produit',
-                referenceId: produitId,
-                utilisateurId: magasinId,
-                utilisateurNom: "Magasin",
-                message: message.trim(),
-                dateCreation: new Date()
+
+        if (!commentaireId) {
+            return res.status(400).json({
+                success: false,
+                message: "L'identifiant du commentaire est requis pour répondre"
             });
-            await commentaire.save();
+        }
+        
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({
+                success: false,
+                message: "Commentaire non trouvé"
+            });
+        }
+        
+        commentaire.reponse = message.trim();
+        commentaire.reponseAuteur = magasinId || 'Magasin';
+        commentaire.dateReponse = new Date();
+        await commentaire.save();
+
+        // Mettre à jour le compteur de commentaires du produit
+        const commentaireCount = await Commentaire.countDocuments({
+            referenceType: 'produit',
+            referenceId: produitId
+        });
+        await Produit.findByIdAndUpdate(produitId, {
+            commentaires: commentaireCount
+        });
+        console.log(`🔢 Compteur commentaires mis à jour pour produit ${produitId}: ${commentaireCount}`);
+
+        const produit = await Produit.findById(produitId);
+        const utilisateur = await PersonneAllergique.findById(commentaire.utilisateurId);
+
+        if (produit && utilisateur) {
+            const notificationUtilisateur = new NotificationUtilisateur({
+                utilisateurId: utilisateur._id,
+                type: 'commentaire',
+                titre: 'Le magasin a répondu à votre commentaire',
+                message: `Le magasin a répondu à votre commentaire sur "${produit.nom}"`,
+                produitId: produit._id,
+                produitNom: produit.nom,
+                magasinId: magasinId || undefined,
+                commentaireId: commentaire._id,
+            });
+
+            await notificationUtilisateur.save();
+            console.log("🔔 Notification utilisateur créée pour:", utilisateur.email);
         }
         
         res.status(200).json({
@@ -578,7 +736,130 @@ exports.ajouterReponseCommentaireProduit = async (req, res) => {
         });
     }
 };
+// Modifier un commentaire utilisateur ou magasin
+exports.modifierCommentaireProduit = async (req, res) => {
+    try {
+        const { produitId, commentaireId } = req.params;
+        const { message } = req.body;
+        const utilisateurId = req.user?.id;
 
+        if (!message || message.trim() === '') {
+            return res.status(400).json({ success: false, message: 'Le message ne peut pas être vide' });
+        }
+
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({ success: false, message: 'Commentaire non trouvé' });
+        }
+
+        // Vérifier que l'utilisateur est l'auteur du commentaire
+        if (commentaire.utilisateurId.toString() !== utilisateurId) {
+            return res.status(403).json({ success: false, message: 'Vous ne pouvez modifier que vos propres commentaires' });
+        }
+
+        commentaire.message = message.trim();
+        await commentaire.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Commentaire modifié avec succès',
+            commentaire
+        });
+    } catch (error) {
+        console.error('❌ Erreur modification commentaire:', error);
+        res.status(500).json({ success: false, message: 'Erreur lors de la modification du commentaire' });
+    }
+};
+
+exports.supprimerCommentaireProduit = async (req, res) => {
+    try {
+        const { produitId, commentaireId } = req.params;
+        const utilisateurId = req.user?.id;
+
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({ success: false, message: 'Commentaire non trouvé' });
+        }
+
+        // Vérifier que l'utilisateur est l'auteur du commentaire
+        if (commentaire.utilisateurId.toString() !== utilisateurId) {
+            return res.status(403).json({ success: false, message: 'Vous ne pouvez supprimer que vos propres commentaires' });
+        }
+
+        await Commentaire.findByIdAndDelete(commentaireId);
+
+        const commentaireCount = await Commentaire.countDocuments({
+            referenceType: 'produit',
+            referenceId: produitId
+        });
+        await Produit.findByIdAndUpdate(produitId, {
+            commentaires: commentaireCount
+        });
+
+        res.status(200).json({
+            success: true,
+            message: 'Commentaire supprimé avec succès'
+        });
+    } catch (error) {
+        console.error('❌ Erreur suppression commentaire:', error);
+        res.status(500).json({ success: false, message: 'Erreur lors de la suppression du commentaire' });
+    }
+};
+
+exports.modifierReponseCommentaireProduit = async (req, res) => {
+    try {
+        const { produitId, commentaireId } = req.params;
+        const { message, magasinId } = req.body;
+
+        if (!message || message.trim() === '') {
+            return res.status(400).json({ success: false, message: 'La réponse ne peut pas être vide' });
+        }
+
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({ success: false, message: 'Commentaire non trouvé' });
+        }
+
+        commentaire.reponse = message.trim();
+        commentaire.reponseAuteur = magasinId || commentaire.reponseAuteur || 'Magasin';
+        commentaire.dateReponse = new Date();
+        await commentaire.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Réponse modifiée avec succès',
+            commentaire
+        });
+    } catch (error) {
+        console.error('❌ Erreur modification réponse:', error);
+        res.status(500).json({ success: false, message: 'Erreur lors de la modification de la réponse' });
+    }
+};
+
+exports.supprimerReponseCommentaireProduit = async (req, res) => {
+    try {
+        const { commentaireId } = req.params;
+
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({ success: false, message: 'Commentaire non trouvé' });
+        }
+
+        commentaire.reponse = null;
+        commentaire.reponseAuteur = null;
+        commentaire.dateReponse = null;
+        await commentaire.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Réponse supprimée avec succès',
+            commentaire
+        });
+    } catch (error) {
+        console.error('❌ Erreur suppression réponse:', error);
+        res.status(500).json({ success: false, message: 'Erreur lors de la suppression de la réponse' });
+    }
+};
 // Compter les commentaires d'un produit
 exports.compterCommentairesProduit = async (req, res) => {
     try {
@@ -606,7 +887,8 @@ exports.compterCommentairesProduit = async (req, res) => {
 exports.ajouterLikeProduit = async (req, res) => {
     try {
         const { produitId } = req.params;
-        
+        const { utilisateurId, utilisateurNom } = req.body;
+
         const produit = await Produit.findById(produitId);
         if (!produit) {
             return res.status(404).json({
@@ -614,10 +896,29 @@ exports.ajouterLikeProduit = async (req, res) => {
                 message: "Produit non trouvé"
             });
         }
-        
+
         produit.likes = (produit.likes || 0) + 1;
         await produit.save();
-        
+
+        // Créer une notification pour le magasin
+        if (produit.magasinId) {
+            const utilisateur = await PersonneAllergique.findById(utilisateurId);
+
+            const notification = new NotificationMagasin({
+                magasinId: produit.magasinId,
+                type: 'like',
+                titre: 'Nouveau like',
+                message: `${utilisateurNom || 'Un utilisateur'} a aimé votre produit "${produit.nom}"`,
+                utilisateurId: utilisateurId,
+                utilisateurNom: utilisateurNom || 'Utilisateur',
+                produitId: produitId,
+                produitNom: produit.nom
+            });
+
+            await notification.save();
+            console.log("🔔 Notification like créée pour magasin:", produit.magasinId);
+        }
+
         res.status(200).json({
             success: true,
             message: "Like ajouté avec succès",
@@ -628,6 +929,121 @@ exports.ajouterLikeProduit = async (req, res) => {
         res.status(500).json({
             success: false,
             message: "Erreur lors de l'ajout du like"
+        });
+    }
+};
+
+// Créer une commande
+exports.creerCommande = async (req, res) => {
+    try {
+        const { produitId, utilisateurId, quantite, adresseLivraison } = req.body;
+
+        if (!produitId || !utilisateurId || !quantite || !adresseLivraison) {
+            return res.status(400).json({
+                success: false,
+                message: "Tous les champs sont requis"
+            });
+        }
+
+        if (quantite <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: "La quantité doit être supérieure à 0"
+            });
+        }
+
+        // Vérifier que le produit existe et est actif
+        const produit = await Produit.findById(produitId);
+        if (!produit || !produit.estActif) {
+            return res.status(404).json({
+                success: false,
+                message: "Produit non trouvé ou inactif"
+            });
+        }
+
+        // Vérifier que l'utilisateur existe
+        const utilisateur = await PersonneAllergique.findById(utilisateurId);
+        if (!utilisateur) {
+            return res.status(404).json({
+                success: false,
+                message: "Utilisateur non trouvé"
+            });
+        }
+
+        // Calculer le prix total
+        const prixTotal = produit.prix * quantite;
+
+        // Créer la commande
+        const nouvelleCommande = new Commande({
+            produitId: produitId,
+            utilisateurId: utilisateurId,
+            magasinId: produit.magasinId,
+            quantite: quantite,
+            prixUnitaire: produit.prix,
+            prixTotal: prixTotal,
+            adresseLivraison: adresseLivraison,
+            statut: 'en_attente',
+            dateCommande: new Date()
+        });
+
+        await nouvelleCommande.save();
+
+        // Créer une notification pour le magasin
+        const notification = new NotificationMagasin({
+            magasinId: produit.magasinId,
+            type: 'commande',
+            titre: 'Nouvelle commande',
+            message: `${utilisateur.nom} ${utilisateur.prenom} a commandé ${quantite}x "${produit.nom}" pour ${prixTotal.toFixed(2)}€`,
+            utilisateurId: utilisateurId,
+            utilisateurNom: `${utilisateur.nom} ${utilisateur.prenom}`,
+            produitId: produitId,
+            produitNom: produit.nom,
+            commandeId: nouvelleCommande._id
+        });
+
+        await notification.save();
+        console.log("🔔 Notification commande créée pour magasin:", produit.magasinId);
+
+        res.status(201).json({
+            success: true,
+            message: "Commande créée avec succès",
+            commande: nouvelleCommande
+        });
+    } catch (error) {
+        console.error("❌ Erreur création commande:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la création de la commande"
+        });
+    }
+};
+
+// Obtenir les commandes d'un magasin
+exports.getCommandesMagasin = async (req, res) => {
+    try {
+        const magasinId = req.user?.id;
+
+        if (!magasinId) {
+            return res.status(400).json({
+                success: false,
+                message: "ID du magasin requis"
+            });
+        }
+
+        const commandes = await Commande.find({ magasinId })
+            .populate('produitId', 'nom description prix photoUrl')
+            .populate('utilisateurId', 'nom prenom email telephone')
+            .sort({ dateCommande: -1 });
+
+        res.status(200).json({
+            success: true,
+            commandes
+        });
+    } catch (error) {
+        console.error("❌ Erreur récupération commandes magasin:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la récupération des commandes"
         });
     }
 };

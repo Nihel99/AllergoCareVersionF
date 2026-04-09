@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../respensives/responsive.dart';
 import '../../models/allergie.dart';
-import 'tableau_bord_personne_allergique.dart';
+import '../../services/allergie_service.dart';
+import '../auth/en_attente_approbation_screen.dart';
 
 class SelectionAllergiesScreen extends StatefulWidget {
   final String email;
@@ -154,15 +155,44 @@ class _SelectionAllergiesScreenState extends State<SelectionAllergiesScreen> {
   }
 
   Future<void> _save() async {
+    if (_selected.isEmpty) return;
+
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(seconds: 2));
-    
-    if (mounted) {
-      setState(() => _isLoading = false);
-      Navigator.pushReplacement(
-        context, 
-        MaterialPageRoute(builder: (_) => const TableauBordPersonneAllergique())
-      );
+
+    try {
+      // 1. On transforme la sélection en minuscules (ex: "Lactose" -> "lactose")
+      // C'est CRUCIAL pour que le dictionnaire du scanner fonctionne.
+      List<String> selectedLower = _selected.map((e) => e.toLowerCase()).toList();
+
+      // 2. Appel au service pour sauvegarder dans le téléphone ET dans MongoDB
+      // On passe l'email reçu dans le constructeur (widget.email)
+      bool success = await AllergieService.saveAllergies(selectedLower, widget.email);
+
+      // Petit délai pour l'expérience utilisateur
+      await Future.delayed(const Duration(milliseconds: 600));
+
+      if (mounted) {
+        setState(() => _isLoading = false);
+
+        if (success) {
+          // 3. Navigation vers l'écran d'attente d'approbation
+          Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => EnAttenteApprobationScreen(email: widget.email, type: 'personneAllergique')),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("Impossible de mettre à jour les allergies. Réessayez.")),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Erreur lors de l'enregistrement : $e")),
+        );
+      }
     }
   }
 }

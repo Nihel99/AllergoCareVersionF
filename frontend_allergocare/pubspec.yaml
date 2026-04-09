@@ -4,29 +4,38 @@ publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ^3.11.0
+  sdk: '>=3.0.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  
+  flutter_localizations:
+    sdk: flutter           # TRÈS IMPORTANT : Précise que ça vient du SDK
+  intl: ^0.20.2             # Changé de 0.19.0 à 0.20.2
+  provider: ^6.1.1
+  google_maps_flutter: ^2.17.0
+  geolocator: ^14.0.2
+  mobile_scanner: ^7.2.0
+  url_launcher: ^6.2.5
+  shared_preferences: ^2.2.2
   cupertino_icons: ^1.0.8
   google_fonts: ^6.1.0
   http: ^1.1.0
   http_parser: ^4.0.2
-  image_picker: ^1.0.4
   path_provider: ^2.1.1
-  shared_preferences: ^2.2.2
-  url_launcher: ^6.2.4
   file_picker: ^8.0.0
+  permission_handler: ^12.0.1
+  google_mlkit_text_recognition: ^0.15.1
+  image_picker: ^1.0.7
+  
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^3.0.0
+  flutter_lints: ^3.0.0 
 
 flutter:
   uses-material-design: true
-  
+  generate: true
   assets:
     - assets/logo1.png

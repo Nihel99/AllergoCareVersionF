@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../respensives/responsive.dart';
 import '../../services/auth_service.dart';
 import 'en_attente_approbation_screen.dart';
+import '../personne_allergique/selection_allergies_screen.dart';
 
 class OTPScreen extends StatefulWidget {
   final String email;
@@ -74,16 +75,28 @@ class _OTPScreenState extends State<OTPScreen> {
         if (resultat != null && resultat['succes'] == true) {
           _showSuccessSnackBar("✅ Email vérifié avec succès !");
           
-          // Rediriger vers l'écran d'attente d'approbation
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(
-              builder: (_) => EnAttenteApprobationScreen(
-                email: widget.email,
-                type: widget.type,
+          // Pour les personnes allergiques, aller à la sélection d'allergies d'abord
+          if (widget.type == 'personneAllergique') {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SelectionAllergiesScreen(
+                  email: widget.email,
+                ),
               ),
-            ),
-          );
+            );
+          } else {
+            // Pour les autres types, aller directement à l'attente d'approbation
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => EnAttenteApprobationScreen(
+                  email: widget.email,
+                  type: widget.type,
+                ),
+              ),
+            );
+          }
         } else {
           _showErrorSnackBar(resultat?['message'] ?? "Code incorrect ou expiré");
         }

@@ -10,6 +10,7 @@ import 'liste_produits_screen.dart';
 import '../../widgets/stats_card.dart';
 import '../../models/produit.dart';
 import '../../models/commentaire.dart';
+import '../../models/notification_magasin.dart';
 
 class TableauBordMagasin extends StatefulWidget {
   final String email;
@@ -41,6 +42,9 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
   String? _logoUrl;
   int _produitsCount = 0;
   Produit? _meilleurProduit;
+  List<NotificationMagasin> _notifications = [];
+  int _notificationsNonLues = 0;
+  List<Map<String, dynamic>>? _commandesMagasin;
 
   @override
   void initState() {
@@ -65,6 +69,9 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
     
     final statsData = await _magasinService.getStatsMagasin(widget.magasinId);
     final produits = await _magasinService.getProduitsMagasin(widget.magasinId);
+    final notificationsData = await _magasinService.getNotificationsMagasin();
+    final notificationsNonLues = await _magasinService.compterNotificationsNonLues();
+    final commandesMagasin = await _magasinService.getCommandesMagasin(widget.magasinId);
     
     if (mounted) {
       final produitsCetteSemaine = produits.where((p) => _estCetteSemaine(p.dateAjout)).toList();
@@ -74,12 +81,19 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
         meilleurProduit = produits.reduce((a, b) => (a.likes ?? 0) > (b.likes ?? 0) ? a : b);
       }
       
+      final notifications = notificationsData
+          .map((n) => NotificationMagasin.fromJson(n))
+          .toList();
+      
       setState(() {
         _stats = statsData?['stats'];
         _produitsCount = produits.length;
         _tousLesProduits = produits;
         _produitsRecents = produitsCetteSemaine.take(3).toList();
         _meilleurProduit = meilleurProduit;
+        _notifications = notifications;
+        _notificationsNonLues = notificationsNonLues;
+        _commandesMagasin = commandesMagasin;
         _isLoading = false;
       });
     }
@@ -128,8 +142,7 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
 
   void _onItemTapped(int index) {
     setState(() => _selectedIndex = index);
-    if (index == 1) _showAlerteSnackbar();
-    else if (index == 2) _ouvrirProfil();
+    if (index == 3) _ouvrirProfil();
   }
 
   void _ouvrirProfil() {
@@ -304,82 +317,6 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
                           },
                         ),
                 ),
-                // Zone de réponse
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border(
-                      top: BorderSide(color: Colors.grey[200]!),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: Colors.grey[50],
-                            borderRadius: BorderRadius.circular(25),
-                            border: Border.all(color: Colors.grey[200]!),
-                          ),
-                          child: TextField(
-                            controller: textEditingController,
-                            maxLines: null,
-                            style: GoogleFonts.poppins(fontSize: 14),
-                            decoration: InputDecoration(
-                              hintText: "Répondre aux commentaires...",
-                              hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[400]),
-                              border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF4CAF86), Color(0xFF50A5D5)],
-                          ),
-                          borderRadius: BorderRadius.circular(25),
-                        ),
-                        child: IconButton(
-                          icon: const Icon(Icons.send_rounded, color: Colors.white),
-                          onPressed: () async {
-                            final message = textEditingController.text.trim();
-                            if (message.isNotEmpty) {
-                              final success = await _magasinService.ajouterReponseCommentaire(
-                                produitId: produit.id,
-                                message: message,
-                                magasinId: widget.magasinId,
-                              );
-                              if (success && mounted) {
-                                textEditingController.clear();
-                                setModalState(() {});
-                                // Rafraîchir les commentaires
-                                final nouveauxCommentaires = await _magasinService.getCommentairesProduit(produit.id);
-                                setModalState(() {
-                                  commentaires.clear();
-                                  commentaires.addAll(nouveauxCommentaires);
-                                });
-                                _chargerDonnees();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text("Réponse ajoutée", style: GoogleFonts.poppins()),
-                                    backgroundColor: const Color(0xFF4CAF86),
-                                    behavior: SnackBarBehavior.floating,
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           );
@@ -431,7 +368,7 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
                             ),
                           ),
                           Text(
-                            _formaterDate(commentaire.dateCreation),
+                            _formatDate(commentaire.dateCreation),
                             style: GoogleFonts.poppins(
                               fontSize: 10,
                               color: Colors.grey[500],
@@ -452,8 +389,9 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
           ),
           
           // Réponse du magasin (si existe)
-          if (commentaire.reponse != null && commentaire.reponse!.isNotEmpty)
-            Container(
+          ...[
+            if (commentaire.reponse != null && commentaire.reponse!.isNotEmpty)
+              Container(
               margin: const EdgeInsets.only(left: 40, top: 8),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -478,13 +416,35 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
                         child: const Icon(Icons.store, color: Colors.white, size: 14),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        "Votre réponse",
-                        style: GoogleFonts.poppins(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF4CAF86),
+                      Expanded(
+                        child: Text(
+                          "Votre réponse",
+                          style: GoogleFonts.poppins(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF4CAF86),
+                          ),
                         ),
+                      ),
+                      // Boutons d'action pour la réponse du magasin
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            onPressed: () => _modifierReponseCommentaire(commentaire, produit),
+                            icon: const Icon(Icons.edit, size: 16),
+                            color: const Color(0xFF4CAF86),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                          IconButton(
+                            onPressed: () => _supprimerReponseCommentaire(commentaire, produit),
+                            icon: const Icon(Icons.delete, size: 16),
+                            color: Colors.red,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -495,7 +455,7 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
                   ),
                   if (commentaire.dateReponse != null)
                     Text(
-                      _formaterDate(commentaire.dateReponse!),
+                      _formatDate(commentaire.dateReponse!),
                       style: GoogleFonts.poppins(
                         fontSize: 9,
                         color: Colors.grey[400],
@@ -504,29 +464,86 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
                 ],
               ),
             ),
-          
-          // Bouton répondre
-          if (commentaire.reponse == null || commentaire.reponse!.isEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 40, top: 4),
-              child: TextButton.icon(
-                onPressed: () {
-                  _repondreACommentaire(commentaire, produit);
-                },
-                icon: Icon(Icons.reply, size: 14, color: const Color(0xFF4CAF86)),
-                label: Text(
-                  "Répondre",
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    color: const Color(0xFF4CAF86),
+
+          // Réponse de l'utilisateur à la réponse du magasin (si existe)
+          if (commentaire.reponseUtilisateur != null && commentaire.reponseUtilisateur!.isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(left: 80, top: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue[50],
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue[200]!),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 12,
+                        backgroundColor: Colors.blue[100],
+                        child: Text(
+                          (commentaire.reponseUtilisateurAuteur ?? commentaire.utilisateurNom)[0].toUpperCase(),
+                          style: GoogleFonts.poppins(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.blue[700],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        "Réponse de ${commentaire.reponseUtilisateurAuteur ?? commentaire.utilisateurNom}",
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blue[700],
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                style: TextButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                ),
+                  const SizedBox(height: 8),
+                  Text(
+                    commentaire.reponseUtilisateur!,
+                    style: GoogleFonts.poppins(fontSize: 12),
+                  ),
+                  if (commentaire.dateReponseUtilisateur != null)
+                    Text(
+                      _formatDate(commentaire.dateReponseUtilisateur!),
+                      style: GoogleFonts.poppins(
+                        fontSize: 9,
+                        color: Colors.grey[400],
+                      ),
+                    ),
+                ],
               ),
             ),
+          ],
+          
+          // Bouton répondre (toujours visible pour permettre les échanges multiples)
+          Padding(
+            padding: const EdgeInsets.only(left: 40, top: 4),
+            child: TextButton.icon(
+              onPressed: () {
+                _repondreACommentaire(commentaire, produit);
+              },
+              icon: Icon(Icons.reply, size: 14, color: const Color(0xFF4CAF86)),
+              label: Text(
+                commentaire.reponse == null || commentaire.reponse!.isEmpty
+                    ? "Répondre"
+                    : "Répondre à nouveau",
+                style: GoogleFonts.poppins(
+                  fontSize: 11,
+                  color: const Color(0xFF4CAF86),
+                ),
+              ),
+              style: TextButton.styleFrom(
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -550,9 +567,12 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
               child: const Icon(Icons.reply, color: Color(0xFF4CAF86), size: 20),
             ),
             const SizedBox(width: 12),
-            Text(
-              "Répondre à ${commentaire.utilisateurNom}",
-              style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold),
+            Expanded(
+              child: Text(
+                "Répondre à ${commentaire.utilisateurNom}",
+                style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.bold),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           ],
         ),
@@ -608,22 +628,47 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
             onPressed: () async {
               final message = textEditingController.text.trim();
               if (message.isNotEmpty) {
+                // Afficher un indicateur de chargement
+                showDialog(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (context) => Center(
+                    child: CircularProgressIndicator(
+                      valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF4CAF86)),
+                    ),
+                  ),
+                );
+
                 final success = await _magasinService.ajouterReponseCommentaire(
                   produitId: produit.id,
                   message: message,
                   magasinId: widget.magasinId,
                   commentaireId: commentaire.id,
                 );
-                if (success && mounted) {
-                  Navigator.pop(context);
-                  _chargerDonnees();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text("Réponse ajoutée", style: GoogleFonts.poppins()),
-                      backgroundColor: const Color(0xFF4CAF86),
-                      behavior: SnackBarBehavior.floating,
-                    ),
-                  );
+
+                if (mounted) {
+                  Navigator.pop(context); // Fermer le chargement
+                  if (success) {
+                    Navigator.pop(context); // Fermer le dialog de réponse
+                    _chargerDonnees();
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text("Réponse ajoutée avec succès", style: GoogleFonts.poppins()),
+                        backgroundColor: const Color(0xFF4CAF86),
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text("Erreur lors de l'envoi de la réponse", style: GoogleFonts.poppins()),
+                        backgroundColor: Colors.red,
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  }
                 }
               }
             },
@@ -638,7 +683,7 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
     );
   }
 
-  String _formaterDate(DateTime date) {
+  String _formatDate(DateTime date) {
     final now = DateTime.now();
     final difference = now.difference(date);
     
@@ -933,9 +978,14 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
 
   Widget _buildBody() {
     switch (_selectedIndex) {
-      case 0: return _buildAccueil();
-      case 1: return _buildAlertes();
-      default: return _buildAccueil();
+      case 0:
+        return _buildAccueil();
+      case 1:
+        return _buildCommandes();
+      case 2:
+        return _buildNotifications();
+      default:
+        return _buildAccueil();
     }
   }
 
@@ -1130,6 +1180,248 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
     );
   }
 
+  Widget _buildCommandes() {
+    if (_isLoading) {
+      return _buildLoadingIndicator();
+    }
+
+    if (_commandesMagasin == null || _commandesMagasin!.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.shopping_cart_outlined, size: 64, color: Colors.grey[400]),
+            const SizedBox(height: 16),
+            Text(
+              "Aucune commande pour le moment",
+              style: GoogleFonts.poppins(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey[600],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              "Les commandes des clients s'afficheront ici",
+              style: GoogleFonts.poppins(fontSize: 14, color: Colors.grey[500]),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _commandesMagasin!.length,
+      itemBuilder: (context, index) {
+        final commande = _commandesMagasin![index];
+        final orderId = commande['_id'] ?? commande['id'] ?? commande['commandeId'] ?? 'N/A';
+        final produitNom = commande['produitNom'] ??
+            (commande['produit'] is Map ? commande['produit']['nom'] : null) ??
+            'Produit inconnu';
+        final clientNom = commande['utilisateurNom'] ?? commande['clientNom'] ?? 'Client';
+        final quantite = commande['quantite']?.toString() ?? commande['quantiteCommande']?.toString() ?? '1';
+        final statut = commande['statut'] ?? commande['status'] ?? 'En attente';
+        final total = commande['total'] != null
+            ? '${(commande['total']).toString()} TND'
+            : commande['prixTotal'] != null
+                ? '${commande['prixTotal'].toString()} TND'
+                : '';
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          elevation: 2,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(16),
+            title: Text(
+              produitNom,
+              style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 8),
+                Text(
+                  "Client: $clientNom",
+                  style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[600]),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  "Quantité: $quantite",
+                  style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[600]),
+                ),
+                if (total.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    "Total: $total",
+                    style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[600]),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  "Statut: $statut",
+                  style: GoogleFonts.poppins(fontSize: 13, color: Colors.grey[600]),
+                ),
+              ],
+            ),
+            trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  orderId.toString(),
+                  style: GoogleFonts.poppins(fontSize: 10, color: Colors.grey[500]),
+                ),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF50A5D5).withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    statut.toString(),
+                    style: GoogleFonts.poppins(fontSize: 11, color: const Color(0xFF50A5D5)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildNotifications() {
+    if (_isLoading) {
+      return _buildLoadingIndicator();
+    }
+
+    if (_notifications.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.notifications_none_outlined, size: 64, color: Colors.grey[400]),
+            const SizedBox(height: 16),
+            Text(
+              "Aucune notification",
+              style: GoogleFonts.poppins(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey[600],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              "Vous serez notifié des nouveaux commentaires ou commandes",
+              style: GoogleFonts.poppins(fontSize: 14, color: Colors.grey[500]),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _notifications.length,
+      itemBuilder: (context, index) {
+        final notification = _notifications[index];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(16),
+            leading: Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: notification.estLue 
+                  ? Colors.grey[200] 
+                  : const Color(0xFFFBD85C).withOpacity(0.2),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Icon(
+                Icons.comment,
+                color: notification.estLue ? Colors.grey[600] : const Color(0xFFFBD85C),
+              ),
+            ),
+            title: Text(
+              notification.titre,
+              style: GoogleFonts.poppins(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: notification.estLue ? Colors.grey[700] : Colors.black87,
+              ),
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 4),
+                Text(
+                  notification.message,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _formatDate(notification.dateCreation),
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    color: Colors.grey[500],
+                  ),
+                ),
+              ],
+            ),
+            trailing: notification.estLue 
+              ? null 
+              : Container(
+                  width: 12,
+                  height: 12,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFFBD85C),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+            onTap: () async {
+              if (!notification.estLue) {
+                await _magasinService.marquerNotificationLue(notification.id);
+                setState(() {
+                  notification.estLue = true;
+                  _notificationsNonLues = _notifications.where((n) => !n.estLue).length;
+                });
+              }
+
+              if (notification.produitId.isNotEmpty) {
+                final produit = Produit(
+                  id: notification.produitId,
+                  nom: notification.produitNom.isNotEmpty ? notification.produitNom : 'Produit',
+                  description: '',
+                  prix: 0.0,
+                  categories: [],
+                  ingredients: [],
+                  magasinId: widget.magasinId,
+                  dateAjout: DateTime.now(),
+                  estActif: true,
+                  likes: 0,
+                  commentaires: 0,
+                );
+                await _afficherCommentaires(produit);
+              }
+            },
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildLogo() {
     if (_logoUrl != null && _logoUrl!.isNotEmpty) {
       return ClipOval(
@@ -1288,13 +1580,121 @@ class _TableauBordMagasinState extends State<TableauBordMagasin> {
           unselectedItemColor: Colors.grey[400],
           type: BottomNavigationBarType.fixed,
           elevation: 0,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: "Accueil"),
-            BottomNavigationBarItem(icon: Icon(Icons.notifications_none_rounded), label: "Alertes"),
-            BottomNavigationBarItem(icon: Icon(Icons.person_outline_rounded), label: "Profil"),
+          items: [
+            const BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: "Accueil"),
+            const BottomNavigationBarItem(icon: Icon(Icons.shopping_cart_outlined), label: "Commandes"),
+            BottomNavigationBarItem(
+              icon: Icon(
+                Icons.notifications_none_rounded,
+                color: _notificationsNonLues > 0 ? Colors.red : (_selectedIndex == 2 ? const Color(0xFF4CAF86) : Colors.grey[400]),
+              ), 
+              label: "Alertes"
+            ),
+            const BottomNavigationBarItem(icon: Icon(Icons.person_outline_rounded), label: "Profil"),
           ],
         ),
       ),
     );
+  }
+
+  // Méthode pour modifier une réponse à un commentaire
+  Future<void> _modifierReponseCommentaire(Commentaire commentaire, Produit produit) async {
+    final TextEditingController controller = TextEditingController(text: commentaire.reponse);
+    
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text("Modifier la réponse", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: "Votre réponse...",
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text("Annuler", style: GoogleFonts.poppins()),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4CAF86),
+              foregroundColor: Colors.white,
+            ),
+            child: Text("Modifier", style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+
+    if (result != null && result.isNotEmpty && result != commentaire.reponse) {
+      final success = await _magasinService.modifierReponseCommentaire(
+        produitId: produit.id, 
+        commentaireId: commentaire.id, 
+        nouvelleReponse: result
+      );
+      
+      if (success && mounted) {
+        _chargerDonnees();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Réponse modifiée avec succès", style: GoogleFonts.poppins()),
+            backgroundColor: const Color(0xFF4CAF86),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+  }
+
+  // Méthode pour supprimer une réponse à un commentaire
+  Future<void> _supprimerReponseCommentaire(Commentaire commentaire, Produit produit) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange[700], size: 24),
+            const SizedBox(width: 8),
+            Text("Confirmation", style: GoogleFonts.poppins(fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Text("Supprimer cette réponse ?", style: GoogleFonts.poppins()),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text("Annuler", style: GoogleFonts.poppins()),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red[700]),
+            child: Text("Supprimer", style: GoogleFonts.poppins(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      final success = await _magasinService.supprimerReponse(
+        produit.id, 
+        commentaire.id
+      );
+      
+      if (success && mounted) {
+        _chargerDonnees();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Réponse supprimée avec succès", style: GoogleFonts.poppins()),
+            backgroundColor: const Color(0xFF4CAF86),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
   }
 }

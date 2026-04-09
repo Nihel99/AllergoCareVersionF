@@ -13,6 +13,8 @@ router.post('/connexion', authController.connexion);
 router.post('/mot-de-passe-oublie', authController.motDePasseOublie);
 router.post('/reinitialiser-mot-de-passe', authController.reinitialiserMotDePasse);
 router.post('/verifier-medecin-email', authController.verifierMedecinParEmail);
+router.get('/profil-complet/:email', authController.getProfilComplet);
+router.post('/mettre-jour-allergies', authController.mettreAJourAllergies);
 router.get('/medecins-par-specialite/:specialite', authController.getMedecinsParSpecialite);
 
 module.exports = router;

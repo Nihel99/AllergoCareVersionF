@@ -4,10 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:http/http.dart' as http;
 import '../../services/auth_service.dart';
 import 'otp_screen.dart';
 import '../../respensives/responsive.dart';
+import 'package:frontend_allergocare/screens/personne_allergique/selection_allergies_screen.dart';
 
 class InscriptionScreen extends StatefulWidget {
   const InscriptionScreen({super.key});
@@ -867,22 +867,25 @@ class _InscriptionScreenState extends State<InscriptionScreen> {
       bool success = false;
       
       if (_selectedRole == 'personneAllergique') {
-        success = await auth.inscrirePersonneAllergique(
-          nom: _nomController.text.trim(), 
-          prenom: _prenomController.text.trim(), 
-          email: _emailController.text.trim(), 
-          motDePasse: _passwordController.text.trim()
-        );
-        
-        if (success && mounted) {
-          Navigator.push(context, MaterialPageRoute(
-            builder: (context) => OTPScreen(
-              email: _emailController.text.trim(), 
-              type: _selectedRole
-            )
-          ));
-        }
-      } 
+  success = await auth.inscrirePersonneAllergique(
+    nom: _nomController.text.trim(),
+    prenom: _prenomController.text.trim(),
+    email: _emailController.text.trim(),
+    motDePasse: _passwordController.text.trim(),
+  );
+
+  if (success && mounted) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => OTPScreen(
+          email: _emailController.text.trim(),
+          type: _selectedRole,
+        ),
+      ),
+    );
+  }
+}
       else if (_selectedRole == 'medecin') {
         success = await auth.inscrireMedecin(
           nom: _nomController.text.trim(), 

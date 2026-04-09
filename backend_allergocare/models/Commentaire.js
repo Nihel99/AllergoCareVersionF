@@ -4,7 +4,7 @@ const commentaireSchema = new mongoose.Schema({
     referenceType: { 
         type: String, 
         required: true,
-        enum: ['publication', 'post']
+        enum: ['publication', 'post', 'produit']
     },
     referenceId: { 
         type: mongoose.Schema.Types.ObjectId, 
@@ -40,6 +40,18 @@ const commentaireSchema = new mongoose.Schema({
     reponseAuteur: { 
         type: String, 
         default: null 
+    },
+    reponseUtilisateur: {
+        type: String,
+        default: null
+    },
+    dateReponseUtilisateur: {
+        type: Date,
+        default: null
+    },
+    reponseUtilisateurAuteur: {
+        type: String,
+        default: null
     }
 });
 

@@ -1,5 +1,6 @@
 const Produit = require('../models/Produit');
 const Magasin = require('../models/Magasin');
+const Commentaire = require('../models/Commentaire');
 const mongoose = require('mongoose');
 const fs = require('fs');
 const path = require('path');
@@ -417,6 +418,178 @@ exports.deleteLogo = async (req, res) => {
         res.status(500).json({
             success: false,
             message: "Erreur lors de la suppression du logo"
+        });
+    }
+};
+
+// ==================== GESTION DES COMMENTAIRES SUR LES PRODUITS ====================
+
+// Récupérer les commentaires d'un produit
+exports.getCommentairesProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+
+        const commentaires = await Commentaire.find({
+            referenceType: 'produit',
+            referenceId: produitId
+        }).sort({ dateCreation: -1 });
+
+        res.status(200).json({
+            success: true,
+            commentaires: commentaires
+        });
+    } catch (error) {
+        console.error("❌ Erreur récupération commentaires produit:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la récupération des commentaires"
+        });
+    }
+};
+
+// Ajouter un commentaire à un produit
+exports.ajouterCommentaireProduit = async (req, res) => {
+    try {
+        const { produitId } = req.params;
+        const { message, utilisateurId, utilisateurNom } = req.body;
+
+        if (!message || message.trim() === "") {
+            return res.status(400).json({
+                success: false,
+                message: "Le message ne peut pas être vide"
+            });
+        }
+
+        // Vérifier que le produit existe
+        const produit = await Produit.findById(produitId);
+        if (!produit) {
+            return res.status(404).json({
+                success: false,
+                message: "Produit non trouvé"
+            });
+        }
+
+        const nouveauCommentaire = new Commentaire({
+            referenceType: 'produit',
+            referenceId: produitId,
+            utilisateurId: utilisateurId,
+            utilisateurNom: utilisateurNom || "Utilisateur",
+            message: message.trim(),
+            dateCreation: new Date()
+        });
+
+        await nouveauCommentaire.save();
+
+        res.status(201).json({
+            success: true,
+            message: "Commentaire ajouté avec succès",
+            commentaire: nouveauCommentaire
+        });
+    } catch (error) {
+        console.error("❌ Erreur ajout commentaire produit:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de l'ajout du commentaire"
+        });
+    }
+};
+
+// Ajouter une réponse à un commentaire sur un produit (par le magasin)
+exports.repondreCommentaireProduit = async (req, res) => {
+    try {
+        const { commentaireId } = req.params;
+        const { message, auteurNom, magasinId } = req.body;
+
+        if (!message || message.trim() === "") {
+            return res.status(400).json({
+                success: false,
+                message: "La réponse ne peut pas être vide"
+            });
+        }
+
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({
+                success: false,
+                message: "Commentaire non trouvé"
+            });
+        }
+
+        // Vérifier que le commentaire appartient à un produit du magasin
+        if (commentaire.referenceType !== 'produit') {
+            return res.status(400).json({
+                success: false,
+                message: "Ce commentaire n'appartient pas à un produit"
+            });
+        }
+
+        const produit = await Produit.findById(commentaire.referenceId);
+        if (!produit || produit.magasinId.toString() !== magasinId) {
+            return res.status(403).json({
+                success: false,
+                message: "Vous n'êtes pas autorisé à répondre à ce commentaire"
+            });
+        }
+
+        commentaire.reponse = message.trim();
+        commentaire.dateReponse = new Date();
+        commentaire.reponseAuteur = auteurNom || "Magasin";
+        await commentaire.save();
+
+        res.status(200).json({
+            success: true,
+            message: "Réponse ajoutée avec succès",
+            commentaire: commentaire
+        });
+    } catch (error) {
+        console.error("❌ Erreur ajout réponse commentaire produit:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de l'ajout de la réponse"
+        });
+    }
+};
+
+// Supprimer un commentaire sur un produit
+exports.supprimerCommentaireProduit = async (req, res) => {
+    try {
+        const { commentaireId, magasinId } = req.params;
+
+        const commentaire = await Commentaire.findById(commentaireId);
+        if (!commentaire) {
+            return res.status(404).json({
+                success: false,
+                message: "Commentaire non trouvé"
+            });
+        }
+
+        // Vérifier que le commentaire appartient à un produit du magasin
+        if (commentaire.referenceType !== 'produit') {
+            return res.status(400).json({
+                success: false,
+                message: "Ce commentaire n'appartient pas à un produit"
+            });
+        }
+
+        const produit = await Produit.findById(commentaire.referenceId);
+        if (!produit || produit.magasinId.toString() !== magasinId) {
+            return res.status(403).json({
+                success: false,
+                message: "Vous n'êtes pas autorisé à supprimer ce commentaire"
+            });
+        }
+
+        await Commentaire.findByIdAndDelete(commentaireId);
+
+        res.status(200).json({
+            success: true,
+            message: "Commentaire supprimé avec succès"
+        });
+    } catch (error) {
+        console.error("❌ Erreur suppression commentaire produit:", error);
+        res.status(500).json({
+            success: false,
+            message: "Erreur lors de la suppression du commentaire"
         });
     }
 };

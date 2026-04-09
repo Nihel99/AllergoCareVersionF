@@ -8,6 +8,9 @@ class Commentaire {
   final DateTime dateCreation;
   String? reponse;
   DateTime? dateReponse;
+  String? reponseUtilisateur;
+  DateTime? dateReponseUtilisateur;
+  String? reponseUtilisateurAuteur;
 
   Commentaire({
     required this.id,
@@ -19,6 +22,9 @@ class Commentaire {
     required this.dateCreation,
     this.reponse,
     this.dateReponse,
+    this.reponseUtilisateur,
+    this.dateReponseUtilisateur,
+    this.reponseUtilisateurAuteur,
   });
 
   factory Commentaire.fromJson(Map<String, dynamic> json) {
@@ -36,6 +42,11 @@ class Commentaire {
       dateReponse: json['dateReponse'] != null 
           ? DateTime.parse(json['dateReponse']) 
           : null,
+      reponseUtilisateur: json['reponseUtilisateur'],
+      dateReponseUtilisateur: json['dateReponseUtilisateur'] != null 
+          ? DateTime.parse(json['dateReponseUtilisateur']) 
+          : null,
+      reponseUtilisateurAuteur: json['reponseUtilisateurAuteur'],
     );
   }
 
@@ -50,6 +61,9 @@ class Commentaire {
       'dateCreation': dateCreation.toIso8601String(),
       'reponse': reponse,
       'dateReponse': dateReponse?.toIso8601String(),
+      'reponseUtilisateur': reponseUtilisateur,
+      'dateReponseUtilisateur': dateReponseUtilisateur?.toIso8601String(),
+      'reponseUtilisateurAuteur': reponseUtilisateurAuteur,
     };
   }
 }

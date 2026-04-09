@@ -5,20 +5,29 @@ const personneAllergiqueSchema = new mongoose.Schema({
     prenom: { type: String, required: true },
     email: { type: String, required: true, unique: true },
     motDePasse: { type: String, required: true },
+
     allergies: { type: [String], default: [] },
-    estVerifie: { type: Boolean, default: false },
-    estAccepte: { type: Boolean, default: true }, // Auto-accepté
-    statut: { 
-        type: String, 
-        enum: ['accepte'],
-        default: 'accepte'
-    },
-    dateInscription: { type: Date, default: Date.now },
-    
-    // OTP
+    photoProfil: { type: String, default: "" },
+
     codeOTP: { type: String },
-    expirationOTP: { type: Date }
+    expirationOTP: { type: Date },
+
+    // ✅ ACTIVITÉ UTILISATEUR
+    favoris: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Publication' }],
+    enregistrements: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Publication' }],
+    historiqueCommentaires: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Commentaire' }],
+
+    panier: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Produit' }],
+
+    historique: [{
+      action: { type: String, required: true },
+      date: { type: Date, default: Date.now }
+    }], // actions avec timestamp
+
+    estVerifie: { type: Boolean, default: false },
+    statut: { type: String, enum: ['accepte'], default: 'accepte' },
+    dateInscription: { type: Date, default: Date.now }
+
 }, { timestamps: true });
 
-module.exports = mongoose.models.PersonneAllergique || 
-    mongoose.model('PersonneAllergique', personneAllergiqueSchema);
+module.exports = mongoose.model('PersonneAllergique', personneAllergiqueSchema);

@@ -31,6 +31,7 @@ app.use('/api/magasin', require('./routes/magasinRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/posts', require('./routes/postRoutes'));
 app.use('/api/medecin', require('./routes/medecinRoutes')); // ✅ AJOUT : routes pour les médecins
+app.use('/api/personne-allergique', require('./routes/personneAllergiqueRoutes')); // ✅ AJOUT : routes pour les personnes allergiques
 
 // Route de test
 app.get('/', (req, res) => {
@@ -41,8 +42,8 @@ app.get('/', (req, res) => {
     });
 });
 
-const PORT = process.env.PORT || 8000;
+const PORT = 8000;
 app.listen(PORT, '0.0.0.0', () => {
-    console.log(`✅ Serveur démarré sur le port ${PORT}`);
-    console.log(`🌐 http://localhost:${PORT}`);
+  console.log(`Serveur Node.js accessible sur http://localhost:${PORT}`);
+  console.log(`Serveur Node.js accessible sur http://127.0.0.1:${PORT}`);
 });

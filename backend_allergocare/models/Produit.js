@@ -13,6 +13,8 @@ const produitSchema = new mongoose.Schema({
     magasinId: { type: mongoose.Schema.Types.ObjectId, ref: 'Magasin', required: true },
     estActif: { type: Boolean, default: true },
     dateAjout: { type: Date, default: Date.now },
+    likes: { type: Number, default: 0 },
+    commentaires: { type: Number, default: 0 },
     avis: [{
         utilisateurId: { type: mongoose.Schema.Types.ObjectId, ref: 'PersonneAllergique' },
         note: { type: Number, min: 1, max: 5 },
